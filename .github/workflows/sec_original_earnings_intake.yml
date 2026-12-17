@@ -1,0 +1,51 @@
+name: SEC Item 2.02 bulk disclosure intake
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/sec_original_earnings_intake.yml
+permissions:
+  contents: read
+jobs:
+  intake:
+    runs-on: ubuntu-latest
+    timeout-minutes: 9
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify and project original SEC earnings announcement metadata
+        run: |
+          python -m pip install --only-binary=:all: --disable-pip-version-check pyarrow==19.0.1
+          curl -fsSL --max-time 80 'https://huggingface.co/datasets/ZipLime/earnings-calendar/resolve/b8a956f4f956d1706ccf1139a81a2e8f4c899933/data/announcements/part-00000.parquet' -o source.parquet
+          echo '36735947112ce45a2e0cb0f2b6c019b0720f0d3b0fd25a75f787802714d55249  source.parquet' | sha256sum -c -
+          python - <<'PY'
+          import collections,csv,datetime,gzip,hashlib,json,pathlib,re,zoneinfo
+          import pyarrow.parquet as pq
+          fields=['cik','ticker','ticker_confidence','accession_number','form','items','filed_date','announced_date_et','knowledge_date','acceptance_source']
+          a=pq.read_table('source.parquet',columns=fields)
+          assert len(a)==458825
+          items=re.compile(r'(^|[^0-9A-Za-z.])2[.]02($|[^0-9A-Za-z.])')
+          ny=zoneinfo.ZoneInfo('America/New_York')
+          rows=set()
+          for r in a.to_pylist():
+              f=r['filed_date']; d=r['announced_date_et']; k=r['knowledge_date']
+              if not (f and d and k and k.tzinfo and '2020-05-20'<=str(f)<='2026-05-19'):continue
+              if r['form']!='8-K' or r['acceptance_source']!='filing_header' or not items.search(r['items'] or ''):continue
+              if not re.fullmatch('[0-9]{10}-[0-9]{2}-[0-9]{6}',r['accession_number'] or '') or not re.fullmatch('[0-9]{10}',r['cik'] or ''):continue
+              t=r['ticker']
+              if not re.fullmatch(r'[A-Z][A-Z0-9.-]{0,9}',t or '') or r['ticker_confidence']!='as_of':t=''
+              pub=max(f,d,k.astimezone(ny).date())
+              rows.add((r['cik'],t,r['accession_number'],str(pub),k.astimezone(datetime.timezone.utc).isoformat(),str(f)))
+          p=pathlib.Path('out');p.mkdir(); f=p/'sec_original_item_202_metadata.csv.gz'
+          assert rows
+          with gzip.open(f,'wt',newline='') as dest:
+              w=csv.writer(dest);w.writerow(['issuer_cik','historical_ticker_hint','accession','conservative_public_date','sec_accepted_utc','assigned_filed_date']);w.writerows(sorted(rows))
+          receipt={'attribution':'ZipLime/earnings-calendar, Apache-2.0 metadata derived from SEC EDGAR','original_rows':len(a),'projected_rows':len(rows),'scoped_by_public_year':dict(collections.Counter(d[3][:4] for d in rows)),'source_sha256':'36735947112ce45a2e0cb0f2b6c019b0720f0d3b0fd25a75f787802714d55249','sha256':hashlib.sha256(f.read_bytes()).hexdigest(),'scope':'Exact original Item 2.02 and header-derived acceptance timestamps only. Conservatively wait until after later of official filed calendar day and earliest announcement day. No statement figures, forecasts, exhibit text, or private master data.'}
+          (p/'receipt.json').write_text(json.dumps(receipt,indent=2))
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: sec-earnings-original-filing-metadata
+          path: out/
+          retention-days: 2
