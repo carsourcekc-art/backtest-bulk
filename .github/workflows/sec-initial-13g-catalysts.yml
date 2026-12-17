@@ -1,0 +1,42 @@
+name: SEC initial Schedule 13G beneficial ownership notices
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/sec-initial-13g-catalysts.yml']
+permissions:
+  contents: read
+concurrency:
+  group: sec-schedule-13d-catalysts
+  cancel-in-progress: false
+jobs:
+  dated-issuer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    name: SEC initial 13G ${{ matrix.period }}
+    strategy:
+      max-parallel: 5
+      fail-fast: false
+      matrix:
+        period: [2024Q4, 2025Q1, 2025Q2, 2025Q3, 2025Q4, 2026Q1, 2026Q2]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Read SEC indexes and verify subject company headers
+        env:
+          PERIOD: ${{ matrix.period }}
+          SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT || 'Historical Data Research OpenAI Dot support@openai.com' }}
+        run: python sec_initial_13g_catalysts.py "$PERIOD" "$RUNNER_TEMP/sec-13g"
+      - name: Save verified subject issuer metadata only
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: sec-13g-catalysts-${{ matrix.period }}
+          path: |
+            ${{ runner.temp }}/sec-13g/beneficial_ownership_initial_13g.csv
+            ${{ runner.temp }}/sec-13g/receipt.json
+          if-no-files-found: error
+          retention-days: 2
