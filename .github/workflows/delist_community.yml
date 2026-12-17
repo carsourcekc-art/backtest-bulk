@@ -1,0 +1,52 @@
+name: Bulk delisting evidence from pinned community export
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/delist_community.yml
+permissions:
+  contents: read
+jobs:
+  classify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Project dated delisting leads and isolate hypothetical returns
+        run: |
+          root='https://raw.githubusercontent.com/royelee/delist-detection/806078a02b02f9b4d01ddcd7eb7e8fc4eb8db5de'
+          curl -fsSL --max-time 45 "$root/output/delistings.csv" -o delistings.csv
+          curl -fsSL --max-time 45 "$root/output/securities.csv" -o securities.csv
+          mkdir -p out
+          curl -fsSL --max-time 45 "$root/LICENSE" -o out/UPSTREAM_LICENSE.txt
+          echo '6235743f59d4fd4f5355836aca7c5dc4408b68dc7bdf2d0eba48eaf076a10742  delistings.csv' | sha256sum -c -
+          echo 'fc0825683581ba9f2dede4a9564d283ac5f11cdda7584c35c7e3ac92fb7ec0d9  securities.csv' | sha256sum -c -
+          python - <<'PY'
+          import collections,csv,hashlib,json,pathlib,re
+          p=pathlib.Path('out')
+          def H(f):return hashlib.sha256(f.read_bytes()).hexdigest()
+          allrows=list(csv.DictReader(open('delistings.csv',newline='')))
+          s={r['sec_id']:r for r in csv.DictReader(open('securities.csv',newline=''))}
+          window=[d for d in allrows if '2020-05-20'<=d['delist_date']<='2026-05-19']
+          assert len(allrows)==1029 and len(window)==356
+          fields=['sec_id','ticker','cik','bucket','exchange','delist_date','last_trade_date','last_trade_date_source','delist_filing_form','delist_filing_date','delist_filing_accession']
+          ev=p/'listing_exit_leads.csv';cash=p/'closing_cash_consideration_leads.csv'
+          kept=[]
+          for d in window:
+              ref=s.get(d['sec_id'],{})
+              if not re.fullmatch(r'[0-9]+', d['cik']) or ref.get('issuer_cik','').lstrip('0')!=d['cik'].lstrip('0'):continue
+              if d['delist_filing_form'] not in ('25','25-NSE') or not re.fullmatch(r'[0-9]{10}-[0-9]{2}-[0-9]{6}',d['delist_filing_accession']):continue
+              kept.append(d)
+          def write(path,rows,keys):
+              with path.open('w',newline='') as f:
+                  w=csv.writer(f);w.writerow(keys);w.writerows(tuple(r[k] for k in keys) for r in rows)
+          write(ev,kept,fields)
+          c=[r for r in kept if r['dlret_method']=='cash_only' and r['payout_source']==r['raw_payout_source']=='8K_2.01' and r['payout_per_share'] and r['payout_per_share']==r['raw_payout_per_share'] and r['raw_payout_confidence']=='high']
+          write(cash,c,fields+['raw_payout_per_share','raw_payout_source'])
+          r={'revision':'806078a02b02f9b4d01ddcd7eb7e8fc4eb8db5de','provider':'https://github.com/royelee/delist-detection','upstream_disclaims': 'The upstream export contains modeled values. No modeled returns, assumed zeroes, or liquidation recovery estimates are copied. Even the cash values are leads, not verified payouts. Delisting date, trading end and notice date are separate.', 'source_rows':len(allrows),'in_scope':len(window),'candidate_issuer_form25':len(kept),'cash_closing_8k_leads':len(c),'buckets':dict(collections.Counter(d['bucket'] for d in kept)), 'sha256':{f.name:H(f) for f in [ev,cash,p/'UPSTREAM_LICENSE.txt']}}
+          (p/'receipt.json').write_text(json.dumps(r,indent=2))
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: delisting-primary-evidence-leads
+          path: out/
+          retention-days: 2
