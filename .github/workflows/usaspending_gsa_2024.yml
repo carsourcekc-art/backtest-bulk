@@ -24,8 +24,8 @@ jobs:
           needed=['contract_transaction_unique_key','action_date','last_modified_date','recipient_name','federal_action_obligation','awarding_agency_code','funding_agency_code']
           scanned=0; selected={}; conflicts=set(); files=[]
           with zipfile.ZipFile(src) as z:
-              members=[x for x in z.infolist() if x.filename.lower().endswith('.csv') and 'primetransactions' in x.filename.lower()]
-              assert members and sum(x.file_size for x in members)<12_000_000_000,[x.filename for x in z.infolist()]
+              members=[x for x in z.infolist() if re.fullmatch(r'FY2024_047_Contracts_Full_20261210_[12]\.csv',x.filename)]
+              assert len(members)==2 and sum(x.file_size for x in members)<12_000_000_000,[x.filename for x in z.infolist()]
               for fi in members:
                   c=0
                   with z.open(fi) as f:
@@ -48,13 +48,13 @@ jobs:
                           if key in selected and selected[key]!=row:conflicts.add(key)
                           selected[key]=row
                   files.append({'member':fi.filename,'rows_scanned':c})
-          assert scanned and selected
+          assert scanned and selected,(scanned,len(selected))
           out=pathlib.Path('out');out.mkdir()
           p=out/'gsa_civilian_large_award_actions.csv'
           with p.open('w',newline='') as f:
               w=csv.writer(f);w.writerow(['transaction_key_sha256','corporate_recipient_name_sha256','action_date','last_modified_date_snapshot','signed_obligation_usd'])
               w.writerows((key,*selected[key]) for key in sorted(set(selected)-conflicts))
-          (out/'receipt.json').write_text(json.dumps({'source':'https://files.usaspending.gov/award_data_archive/FY2024_047_Contracts_Full_20261206.zip','source_zip_sha256':h,'source_archive_label_date':'2026-12-06','rows_scanned':scanned,'files':files,'distinct_awards_metadata_rows':len(set(selected)-conflicts),'conflicting_keys_excluded':len(conflicts),'sha256':hashlib.sha256(p.read_bytes()).hexdigest(),'scope':'FY 2024 prime contract transactions awarded and funded by civilian GSA, signed obligation absolute value at least USD 5 million, likely legal organization recipients only. Current archive can incorporate later revisions. Action and modified dates are not necessarily dates known to the market. No descriptions, addresses, services, equipment, documents, named recipients, or operational details retained.'},indent=2))
+          (out/'receipt.json').write_text(json.dumps({'source':'https://files.usaspending.gov/award_data_archive/FY2024_047_Contracts_Full_20261206.zip','source_zip_sha256':h,'source_archive_label_date':'2026-12-06','source_member_label_date':'2026-12-10','rows_scanned':scanned,'files':files,'distinct_awards_metadata_rows':len(set(selected)-conflicts),'conflicting_keys_excluded':len(conflicts),'sha256':hashlib.sha256(p.read_bytes()).hexdigest(),'scope':'FY 2024 prime contract transactions awarded and funded by civilian GSA, signed obligation absolute value at least USD 5 million, likely legal organization recipients only. Current archive can incorporate later revisions. Action and modified dates are not necessarily dates known to the market. No descriptions, addresses, services, equipment, documents, named recipients, or operational details retained.'},indent=2))
           PY
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
