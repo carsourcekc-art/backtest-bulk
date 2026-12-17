@@ -37,7 +37,7 @@ jobs:
           for part in ("000000","000001"):
               name=f"{MONTH}-part-{part}-000.parquet"
               pieces=0; accepted=0
-              with fsspec.open(BASE+name,"rb",block_size=2**20,cache_type="readahead",size=None).open() as remote:
+              with fsspec.open(BASE+name,"rb",block_size=2**20,cache_type="readahead").open() as remote:
                   f=pq.ParquetFile(remote)
                   total=f.metadata.num_rows
                   for batch in f.iter_batches(columns=COLS,batch_size=16384):
