@@ -1,0 +1,65 @@
+name: FDA food recall public event metadata
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/fda_food_recall.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: public-fda-food-recall-events
+  cancel-in-progress: false
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Validate FDA archive and project original dated event identifiers
+        run: |
+          mkdir out
+          python3 - <<'PY'
+          import csv,datetime,gzip,hashlib,io,json,pathlib,re,urllib.parse,urllib.request,zipfile
+          dl=json.load(urllib.request.urlopen('https://api.fda.gov/download.json',timeout=25))['results']['food']['enforcement']
+          p=pathlib.Path('out')
+          audit=[]
+          out={}
+          dropped=set()
+          span=0
+          for item in dl['partitions']:
+              u=item['file']
+              up=urllib.parse.urlsplit(u)
+              assert up.scheme=='https' and up.hostname=='download.open.fda.gov' and re.fullmatch(r'/food/enforcement/[a-z0-9.-]+\.json\.zip',up.path)
+              with urllib.request.urlopen(u,timeout=60) as f: b=f.read(50_000_001)
+              assert len(b)<=50_000_000
+              with zipfile.ZipFile(io.BytesIO(b)) as z:
+                  members=z.infolist()
+                  assert len(members)==1 and members[0].file_size<180_000_000
+                  source=json.loads(z.read(members[0]))['results']
+              assert len(source)==int(item['records'])
+              audit.append(dict(url=u,records=len(source),sha256=hashlib.sha256(b).hexdigest()))
+              for y in source:
+                  report=str(y.get('report_date',''))
+                  if not '20200520'<=report<='20260519': continue
+                  assert datetime.datetime.strptime(report,'%Y%m%d')
+                  span+=1
+                  firm=str(y.get('recalling_firm','')).strip()
+                  if not re.search(r'\b(?:inc|corp|corporation|llc|ltd|limited|plc|gmbh|s\.?a|foods|brands|company|co|group|technologies)\b',firm,re.I): continue
+                  recall=str(y.get('recall_number','')).strip()
+                  event=str(y.get('event_id','')).strip()
+                  if not re.fullmatch(r'F-[0-9]+-[0-9]{4}',recall) or not event.isdecimal(): continue
+                  t=(recall,event,report,firm)
+                  if recall in out and out[recall]!=t: dropped.add(recall)
+                  out[recall]=t
+          assert sum(a['records'] for a in audit)==int(dl['total_records'])
+          with gzip.open(p/'fda_food_recall_metadata.csv.gz','wt',newline='') as h:
+              w=csv.writer(h); w.writerow(['recall_number','event_id','reported_date','organization_candidate'])
+              w.writerows(out[k] for k in sorted(out) if k not in dropped)
+          rec=dict(export_date=dl['export_date'],raw_rows=dl['total_records'],scope_from='2020-05-20',scope_to='2026-05-19',rows_in_scope=span,saved_recall_numbers=len(out)-len(dropped),conflicting_recalls=len(dropped),audit=audit,sha256=hashlib.sha256((p/'fda_food_recall_metadata.csv.gz').read_bytes()).hexdigest(),scope='Research candidate only. Current firm is not necessarily the historical public stock issuer. Validate original date, classification/availability evidence, and historical issuer before trading features. No narratives, individual names by design, addresses, current status or class.')
+          (p/'receipt.json').write_text(json.dumps(rec,indent=2))
+          assert rec['saved_recall_numbers']>0
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fda-food-recall-metadata
+          path: out/
+          retention-days: 3
