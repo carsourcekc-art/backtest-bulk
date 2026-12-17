@@ -30,16 +30,30 @@ def get(rel, cap):
             if attempt==3: raise
 
 def one(body, acc, form, filed):
-    part=body.decode("utf-8","replace").split("&lt;/SEC-HEADER&gt;",1)[0].split("</SEC-HEADER>",1)[0]
-    s=html.unescape(re.sub(r"<[^>]+>","",part) if "&lt;SEC-HEADER" in part else part)
-    s=s.split("</SEC-HEADER>",1)[0].replace("\r","")
-    found=re.search(r"(?m)^\s*ACCESSION NUMBER:\s*(\d{10}-\d{2}-\d{6})\s*$",s)
-    ty=re.search(r"(?m)^\s*CONFORMED SUBMISSION TYPE:\s*([^\n]+)",s)
-    when=re.search(r"(?m)^\s*FILED AS OF DATE:\s*(\d{8})\s*$",s)
-    ts=re.search(r"(?m)^\s*(?:<ACCEPTANCE-DATETIME>|ACCEPTANCE-DATETIME:\s*)(\d{14})",s)
-    who=re.findall(r"(?ms)^[ \t]*SUBJECT COMPANY:[ \t]*\n(.*?)(?=^[ \t]*(?:FILED BY|REPORTING OWNER|ISSUER|SUBJECT COMPANY):|\Z)",s)
-    ciks=set(re.findall(r"(?m)^[ \t]*CENTRAL INDEX KEY:[ \t]*(\d{1,10})[ \t]*$", "\n".join(who)))
-    if not found or found.group(1)!=acc or not ty or FORMS.get(ty.group(1).strip())!=form or not when or not ts or len(ciks)!=1: return None
+    s=body.decode("utf-8","replace").replace("\r","")
+    s=re.sub(r"(?i)<ACCEPTANCE-DATETIME>", "ACCEPTANCE-DATETIME: ",s)
+    s=re.sub(r"(?i)</SEC-HEADER>", "\nSTOP-SEC-HEADER\n",s)
+    s=re.sub(r"<[^>]+>","",s)
+    s=html.unescape(s).replace("\xa0"," ")
+    s=re.sub(r"(?i)<ACCEPTANCE-DATETIME>", "ACCEPTANCE-DATETIME: ",s)
+    s=re.split(r"(?i)</SEC-HEADER>|STOP-SEC-HEADER",s,maxsplit=1)[0]
+    found=re.search(r"(?m)^[ \t]*ACCESSION NUMBER:[ \t]*(\d{10}-\d{2}-\d{6})[ \t]*$",s)
+    ty=re.search(r"(?m)^[ \t]*CONFORMED SUBMISSION TYPE:[ \t]*([^\n]+)",s)
+    when=re.search(r"(?m)^[ \t]*FILED AS OF DATE:[ \t]*(\d{8})[ \t]*$",s)
+    ts=re.search(r"(?m)^[ \t]*ACCEPTANCE-DATETIME:[ \t]*(\d{14})",s)
+    ciks=set()
+    subject=False
+    for raw_line in s.splitlines():
+        line=raw_line.strip()
+        if line=="SUBJECT COMPANY:":subject=True;continue
+        if line in ("FILED BY:","REPORTING OWNER:","ISSUER:"):
+            subject=False;continue
+        if subject:
+            m=re.fullmatch(r"CENTRAL INDEX KEY:[ \t]*(\d{1,10})",line)
+            if m:ciks.add(m.group(1))
+    if not found or found.group(1)!=acc or not ty or FORMS.get(ty.group(1).strip())!=form or not when or not ts or len(ciks)!=1:
+        if acc=="0001213900-25-038294":print("SEC sample checks",bool(found),bool(ty),bool(when),bool(ts),len(ciks),flush=True)
+        return None
     fd=datetime.strptime(when.group(1),"%Y%m%d").date().isoformat()
     if fd!=filed:return None
     stamp=datetime.strptime(ts.group(1),"%Y%m%d%H%M%S").isoformat()
