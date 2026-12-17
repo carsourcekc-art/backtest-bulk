@@ -46,11 +46,11 @@ def build(year,out,sources=None):
         values={}; conflict=set()
         with zipfile.ZipFile(p) as z:
           names=[]
+          if len(z.infolist())>12:raise ValueError('Unexpected SEC ZIP member count')
           for entry in z.infolist():
             if entry.is_dir():continue
-            if not re.fullmatch(r'cnsfails[0-9]{6}[ab](?:_[0-9]+)?(?:\.(?:txt|csv))?',Path(entry.filename).name,re.I):continue
             with z.open(entry) as probe:
-              first=probe.readline(512).decode('utf-8-sig').strip()
+              first=probe.readline(512).decode('utf-8-sig',errors='replace').strip()
               if first.upper().replace(' ','').startswith('SETTLEMENTDATE|CUSIP|SYMBOL|'):
                 names.append(entry.filename)
           if len(names)!=1:raise ValueError(f'Unexpected SEC archive data member for {period}')
