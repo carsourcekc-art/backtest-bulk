@@ -1,0 +1,46 @@
+name: Earnings calendar bulk source audit
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/earnings_calendar_audit.yml
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Verify data pins and characterize historical date coverage
+        run: |
+          python -m pip install --disable-pip-version-check pyarrow==19.0.1
+          curl -fsSL --max-time 48 'https://huggingface.co/datasets/defeatbeta/yahoo-finance-data/resolve/535f3d5604ea6774ecf894cfdc0097251f53df92/data/US/stock_earning_calendar.parquet' -o db.parquet
+          curl -fsSL --max-time 48 'https://huggingface.co/datasets/speb/financial-data/resolve/613d9c1aebae601422aaa6a833cd1c3e7b304131/raw/stock_earning_calendar.parquet' -o sp.parquet
+          echo '740311eae60c3927add6d4151cd43782cfb915a963f87b04e363594788f8adae  db.parquet' | sha256sum -c -
+          echo '80a011f344f2226824f81fff3474754215afb4e554061a02f571fd299f05e2b6  sp.parquet' | sha256sum -c -
+          python - <<'PY'
+          import collections,datetime,hashlib,json,pathlib,pyarrow.parquet as pq
+          dates=[]; audit=[]
+          def iso(x):
+              try:return datetime.date.fromisoformat(str(x)).isoformat()
+              except ValueError:return ''
+          for f,expected in [('db.parquet',74768),('sp.parquet',65481)]:
+              a=pq.read_table(f,columns=['symbol','report_date','fiscal_quarter_ending','time']).to_pylist()
+              assert len(a)==expected
+              ok=[]; ambiguous=collections.defaultdict(set)
+              for r in a:
+                  p=iso(r['fiscal_quarter_ending']); d=iso(r['report_date'])
+                  if not (p and d and '2020-05-20'<=d<='2026-05-19' and p<d and r['symbol']):continue
+                  ambiguous[(r['symbol'],p)].add(d)
+                  ok.append((r['symbol'],p,d))
+              k=set(ok)
+              dates.append(k)
+              audit.append({'source_sha256':hashlib.sha256(pathlib.Path(f).read_bytes()).hexdigest(),'records':len(a),'historical_pairs':len(k),'conflicting_symbol_fiscal_dates':sum(len(x)>1 for x in ambiguous.values()),'historical_by_year':dict(collections.Counter(d[:4] for _,_,d in k))})
+          p=pathlib.Path('out');p.mkdir()
+          (p/'coverage.json').write_text(json.dumps({'source_audit':audit,'exact_overlap':len(dates[0]&dates[1]),'union_candidate_rows':len(dates[0]|dates[1]),'date_policy':'Aggregate diagnostics only. Both calendar snapshots may have common upstream data; agreement is not independent evidence. Check a contemporaneous SEC filing to confirm actual historical earnings publication. Calendar dates are not analyst forecasts. No upstream row redistributed.'},indent=2))
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: independent-earnings-calendar-source-audit
+          path: out/
+          retention-days: 2
