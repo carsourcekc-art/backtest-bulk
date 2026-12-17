@@ -1,0 +1,49 @@
+name: New York posted WARN notices bulk intake
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/ny_warn_bulk.yml
+permissions:
+  contents: read
+jobs:
+  project:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Validate published dates and retain employer level counts
+        run: |
+          curl -fsSL --max-time 70 'https://huggingface.co/datasets/moneytrackerdaily/us-state-warn-layoff-notices/resolve/e03cd6c50f88a996ab601783d65df3c9de4fd328/layoffs-new-york.csv' -o ny.csv
+          echo '8045f6e1d5645e5420693402675a940528cf4bb10d905c26ef65d1b96ff183a0  ny.csv' | sha256sum -c -
+          python - <<'PY'
+          import csv,datetime,hashlib,json,pathlib,re
+          def date(s):
+              try:return datetime.date.fromisoformat(s).isoformat()
+              except ValueError:return ''
+          def h(s):return hashlib.sha256(s.encode()).hexdigest()
+          a=list(csv.DictReader(open('ny.csv',encoding='utf-8-sig',newline='')))
+          assert len(a)==863
+          rows=set();n=0
+          for r in a:
+              posted=date(r['date_posted'])
+              if not '2020-05-20'<=posted<='2026-05-19': continue
+              n+=1
+              org=' '.join(re.findall(r'[A-Z0-9]+',r['company'].upper()))
+              w=r['workers'].strip()
+              if not org or not re.fullmatch(r'[0-9]{1,7}',w):continue
+              typ=r['type'].casefold()
+              label=('closure' if 'clos' in typ else 'layoff' if 'layoff' in typ else 'other')
+              t=r['permanent_or_temporary'].strip().casefold()
+              if t not in ('permanent','temporary'):t=''
+              rows.add((h(org),posted,date(r['notice_date']),date(r['layoff_or_closure_starts']),int(w),label,t))
+          assert n==711 and rows
+          p=pathlib.Path('out');p.mkdir();dest=p/'ny_warn_notice_leads.csv'
+          with dest.open('w',newline='') as f:
+              w=csv.writer(f);w.writerow(['employer_name_sha256','state_record_posted_date','notice_date','scheduled_action_start','reported_workers_affected','notice_kind','duration']);w.writerows(sorted(rows))
+          (p/'receipt.json').write_text(json.dumps({'source':'https://huggingface.co/datasets/moneytrackerdaily/us-state-warn-layoff-notices','official_source':'https://dol.ny.gov/warn-dashboard','attribution':'moneytrackerdaily, US State WARN Layoff Notices, CC BY 4.0. New York subset, pinned e03cd6c50f88a996ab601783d65df3c9de4fd328.','input_rows':len(a),'historically_posted_rows':n,'deduplicated_notice_leads':len(rows),'sha256':hashlib.sha256(dest.read_bytes()).hexdigest(),'interpretation':'Use explicitly posted date only, not date filed or scheduled action start. These are notices, not realized companywide layoffs. No locations, personal data, reasons, or raw names retained.'},indent=2))
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ny-official-posted-warn-notice-leads
+          path: out/
+          retention-days: 2
