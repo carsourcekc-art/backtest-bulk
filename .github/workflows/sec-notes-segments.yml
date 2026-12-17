@@ -1,0 +1,51 @@
+name: SEC Notes dated dimensional facts
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/sec-notes-segments.yml']
+permissions:
+  contents: read
+concurrency:
+  group: public-sec-notes-segments
+  cancel-in-progress: false
+jobs:
+  filings:
+    runs-on: ubuntu-latest
+    timeout-minutes: 125
+    name: Segment facts ${{ matrix.year }}
+    strategy:
+      max-parallel: 5
+      fail-fast: false
+      matrix:
+        year: [2020, 2021, 2022, 2023, 2024, 2025, 2026]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - run: pip install pyarrow==23.0.1
+      - name: Build SEC-only allowlisted dimensional facts
+        env:
+          YEAR: ${{ matrix.year }}
+          SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT || 'Historical Data Research OpenAI Dot support@openai.com' }}
+        run: |
+          set -euo pipefail
+          python sec_notes_segments.py "$YEAR" --out "$RUNNER_TEMP/sec-notes-segments"
+          python - "$RUNNER_TEMP/sec-notes-segments/manifest.json" <<'PY'
+          import json,sys
+          v=json.load(open(sys.argv[1]))
+          assert v['status']=='PASS' and v['rows']>0
+          PY
+      - name: Save checked public SEC facts and manifest only
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: sec-notes-segments-${{ matrix.year }}
+          path: |
+            ${{ runner.temp }}/sec-notes-segments/SEC_Notes_Segments_*.parquet
+            ${{ runner.temp }}/sec-notes-segments/manifest.json
+          if-no-files-found: error
+          retention-days: 2
+          compression-level: 0
