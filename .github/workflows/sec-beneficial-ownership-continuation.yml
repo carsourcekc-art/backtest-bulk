@@ -1,0 +1,84 @@
+name: Rolling SEC beneficial ownership continuation
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/sec-beneficial-ownership-continuation.yml']
+permissions:
+  actions: read
+  contents: read
+concurrency:
+  group: sec-schedule-13d-catalysts
+  cancel-in-progress: false
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      work: ${{ steps.plan.outputs.work }}
+    steps:
+      - name: Queue only unresolved historical years and new initial 13G quarters
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          gh api "repos/$REPO/actions/runs/50029808144/jobs?per_page=100" > "$RUNNER_TEMP/d.json"
+          gh api "repos/$REPO/actions/runs/50030224495/jobs?per_page=100" > "$RUNNER_TEMP/g.json"
+          python - <<'PY'
+          import json,os,pathlib
+          temp=pathlib.Path(os.environ["RUNNER_TEMP"])
+          src=[[j for j in json.loads((temp / name).read_text())["jobs"]] for name in ("d.json","g.json")]
+          prev={j["name"]:j["conclusion"] for rows in src for j in rows}
+          ds=[{"kind":"d","period":str(y)} for y in range(2020,2027) if prev.get("SEC issuer disclosures "+str(y))!="success"]
+          gs=[{"kind":"g","period":q} for q in ("2024Q4","2025Q1","2025Q2","2025Q3","2025Q4","2026Q1","2026Q2") if prev.get("SEC initial 13G "+q)!="success"]
+          def quarter_order(row):return row["period"]
+          matrix=ds+sorted(gs,key=quarter_order)
+          print("Unresolved 13D years:",[r["period"] for r in ds])
+          print("New 13G quarters:",[r["period"] for r in gs])
+          with open(os.environ["GITHUB_OUTPUT"],"a") as f:
+              f.write("work="+str(bool(matrix)).lower()+"\n")
+              f.write("matrix="+json.dumps({"include":matrix})+"\n")
+          PY
+  fetch:
+    needs: plan
+    if: needs.plan.outputs.work == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 225
+    name: SEC beneficial ownership ${{ matrix.kind }} ${{ matrix.period }}
+    strategy:
+      fail-fast: false
+      max-parallel: 5
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Read official issuer headers with checkpointed coverage
+        timeout-minutes: 210
+        env:
+          KIND: ${{ matrix.kind }}
+          PERIOD: ${{ matrix.period }}
+          SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT || 'Historical Data Research OpenAI Dot support@openai.com' }}
+        run: |
+          case "$KIND" in
+            d) script=sec_13d_catalysts.py ;;
+            g) script=sec_initial_13g_catalysts.py ;;
+            *) exit 2 ;;
+          esac
+          python "$script" "$PERIOD" "$RUNNER_TEMP/sec-beneficial"
+      - name: Save only checked issuer fields and explicit coverage
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: sec-beneficial-${{ matrix.kind }}-${{ matrix.period }}
+          path: |
+            ${{ runner.temp }}/sec-beneficial/beneficial_ownership_13d.csv
+            ${{ runner.temp }}/sec-beneficial/beneficial_ownership_initial_13g.csv
+            ${{ runner.temp }}/sec-beneficial/unresolved_accessions.csv
+            ${{ runner.temp }}/sec-beneficial/receipt.json
+          if-no-files-found: warn
+          retention-days: 2
