@@ -1,0 +1,52 @@
+name: Public SEC N-PORT aggregate export
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/nport-public.yml']
+permissions:
+  contents: read
+concurrency:
+  group: public-sec-nport-aggregate
+  cancel-in-progress: false
+jobs:
+  filings:
+    runs-on: ubuntu-latest
+    timeout-minutes: 160
+    name: Public fund aggregate ${{ matrix.year }}
+    strategy:
+      max-parallel: 5
+      fail-fast: false
+      matrix:
+        year: [2020, 2021, 2022, 2023, 2024, 2025, 2026]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - run: pip install duckdb==2.0.1 pyarrow==23.0.1
+      - name: Normalize complete official SEC filing-year reports
+        env:
+          YEAR: ${{ matrix.year }}
+          SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT || 'Historical Data Research OpenAI Dot support@openai.com' }}
+        run: |
+          set -euo pipefail
+          python nport_holdings.py "$YEAR" --out "$RUNNER_TEMP/nport-input" --scratch "$RUNNER_TEMP"
+      - name: Apply exact aggregate-only export allowlist
+        env:
+          YEAR: ${{ matrix.year }}
+        run: |
+          set -euo pipefail
+          python nport_public_gate.py "$RUNNER_TEMP/nport-input" "$RUNNER_TEMP/nport-export" "$YEAR" > /dev/null
+      - name: Save only checked aggregate Parquets and manifest
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: nport-public-aggregate-${{ matrix.year }}
+          path: |
+            ${{ runner.temp }}/nport-export/NPORT_Reported_Fund_Equity_Year*.parquet
+            ${{ runner.temp }}/nport-export/manifest.json
+          if-no-files-found: error
+          retention-days: 2
+          compression-level: 0
