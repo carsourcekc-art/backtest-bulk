@@ -46,31 +46,40 @@ jobs:
                       if e.code not in (500,502,503,504) or i:raise
                   except (TimeoutError,urllib.error.URLError):
                       if i:raise
-          def parse(raw,acc,form,filed):
-              s=raw.decode("utf-8","replace").replace("\r","")
-              m=re.search(r"(?is)&lt;SEC-HEADER&gt;(.*?)&lt;/SEC-HEADER&gt;|<SEC-HEADER>(.*?)</SEC-HEADER>",s)
-              if m: s=m.group(1) or m.group(2)
-              s=re.sub(r"(?i)<ACCEPTANCE-DATETIME>","ACCEPTANCE-DATETIME: ",s)
-              s=html.unescape(re.sub(r"<[^>]+>","",s)).replace("\xa0"," ")
-              s=re.sub(r"(?i)<ACCEPTANCE-DATETIME>","ACCEPTANCE-DATETIME: ",s)
-              s=re.split(r"(?i)</SEC-HEADER>",s,maxsplit=1)[0]
-              keys={}
-              for label, pattern in [('ACCESSION NUMBER',r'\d{10}-\d{2}-\d{6}'),('CONFORMED SUBMISSION TYPE',r'[^\n]+'),('FILED AS OF DATE',r'\d{8}'),('ACCEPTANCE-DATETIME',r'\d{14}')]:
-                  hit=re.search(r"(?m)^[ \t]*"+label+r":[ \t]*("+pattern+r")[ \t]*$",s)
-                  if not hit:return None
-                  keys[label]=hit.group(1).strip()
-              if keys['ACCESSION NUMBER']!=acc or keys['CONFORMED SUBMISSION TYPE']!=form or keys['FILED AS OF DATE']!=filed.replace("-",""):return None
-              stamp=datetime.strptime(keys['ACCEPTANCE-DATETIME'],"%Y%m%d%H%M%S").isoformat()
-              if stamp[:10]>filed:return None
+          def parse(body, acc, form, filed):
+              s=body.decode("utf-8","replace").replace("\r","")
+              block=re.search(r"(?is)&lt;SEC-HEADER&gt;(.*?)&lt;/SEC-HEADER&gt;",s)
+              if block:s=block.group(1)
+              else:
+                  block=re.search(r"(?is)<SEC-HEADER>(.*?)</SEC-HEADER>",s)
+                  if block:s=block.group(1)
+              s=re.sub(r"(?i)<ACCEPTANCE-DATETIME>", "ACCEPTANCE-DATETIME: ",s)
+              s=re.sub(r"(?i)</SEC-HEADER>", "\nSTOP-SEC-HEADER\n",s)
+              s=re.sub(r"<[^>]+>","",s)
+              s=html.unescape(s).replace("\xa0"," ")
+              s=re.sub(r"(?i)<ACCEPTANCE-DATETIME>", "ACCEPTANCE-DATETIME: ",s)
+              s=re.split(r"(?i)</SEC-HEADER>|STOP-SEC-HEADER",s,maxsplit=1)[0]
+              found=re.search(r"(?m)^[ \t]*ACCESSION NUMBER:[ \t]*(\d{10}-\d{2}-\d{6})[ \t]*$",s)
+              ty=re.search(r"(?m)^[ \t]*CONFORMED SUBMISSION TYPE:[ \t]*([^\n]+)",s)
+              when=re.search(r"(?m)^[ \t]*FILED AS OF DATE:[ \t]*(\d{8})[ \t]*$",s)
+              ts=re.search(r"(?m)^[ \t]*ACCEPTANCE-DATETIME:[ \t]*(\d{14})",s)
               ciks=set()
-              role=False
-              for line in s.splitlines():
-                  l=line.strip()
-                  if l=="SUBJECT COMPANY:": role=True;continue
-                  if l in ('FILED BY:','REPORTING OWNER:','ISSUER:','FILER:','CO-FILER:','DEPOSITOR:','SRO:'):role=False;continue
-                  if role and (m:=re.fullmatch(r"CENTRAL INDEX KEY:[ \t]*(\d{1,10})",l)):ciks.add(int(m.group(1)))
-              if len(ciks)!=1 or min(ciks)<1:return None
-              return (min(ciks),filed,stamp,acc,form)
+              subject=False
+              for raw_line in s.splitlines():
+                  line=raw_line.strip()
+                  if line=="SUBJECT COMPANY:":subject=True;continue
+                  if line in ("FILED BY:","REPORTING OWNER:","ISSUER:"):
+                      subject=False;continue
+                  if subject:
+                      m=re.fullmatch(r"CENTRAL INDEX KEY:[ \t]*(\d{1,10})",line)
+                      if m:ciks.add(m.group(1))
+              if not found or found.group(1)!=acc or not ty or ({'SCHEDULE 13G':'SC 13G'}.get(ty.group(1).strip(),ty.group(1).strip()))!=form or not when or not ts or len(ciks)!=1:
+                  return None
+              fd=datetime.strptime(when.group(1),"%Y%m%d").date().isoformat()
+              if fd!=filed:return None
+              stamp=datetime.strptime(ts.group(1),"%Y%m%d%H%M%S").isoformat()
+              if stamp[:10]>fd or int(next(iter(ciks)))<=0:return None
+              return (int(next(iter(ciks))),fd,stamp,acc,form)
           # Known official sample checks accession, form, subject and timestamps without emitting it.
           example=get("edgar/data/1849380/000089710124000489/0000897101-24-000489-index-headers.html",4_000_000)
           assert parse(example,"0000897101-24-000489","SC 13G","2024-10-01")== (1849380,"2024-10-01","2024-10-01T17:01:18","0000897101-24-000489","SC 13G")
