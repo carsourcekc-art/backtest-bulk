@@ -1,0 +1,53 @@
+name: FTC bulk merger and nonmerger enforcement dates
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/ftc_enforcement_bulk.yml
+permissions:
+  contents: read
+jobs:
+  project:
+    runs-on: ubuntu-latest
+    timeout-minutes: 9
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [Merger, Nonmerger]
+    env:
+      FTC_GROUP: ${{ matrix.group }}
+    steps:
+      - name: Project public FTC action dates and official matter IDs
+        run: |
+          curl -fsSL --max-time 90 --retry 1 "https://www.ftc.gov/system/files/ftc_gov/data/FTC-${FTC_GROUP}-Enforcement-Actions.csv" -o source.csv
+          python - <<'PY'
+          import csv,datetime,hashlib,json,os,pathlib,re,urllib.parse
+          g=os.environ['FTC_GROUP']
+          pins={'Merger':('7228a5e6177f36049df5bada9bd1476a074a51a163db14b31e9ac4407ac98f76',480,56),'Nonmerger':('888d7e889c2e5087ea2dcf6cbcc1b3a4407fb33cf83adc51e2969cb340685685',188,21)}
+          h,n,m=pins[g]; src=pathlib.Path('source.csv'); H=lambda f:hashlib.sha256(f.read_bytes()).hexdigest()
+          assert H(src)==h
+          r=list(csv.DictReader(src.open(encoding='cp1252',newline=''))); assert len(r)==n
+          rows=[]
+          for a in r:
+              raw=a['MatterEnforcementDate']
+              if not raw:continue
+              d=datetime.datetime.strptime(raw,'%m/%d/%Y %H:%M:%S').date().isoformat()
+              if not '2020-05-20'<=d<='2026-05-19':continue
+              typ=a.get('MatterEnforcementType') or a.get('Matter Enforcement Type')
+              u=urllib.parse.urlsplit(a['Matterhyperlink'])
+              assert u.scheme in ('https','http') and u.hostname in ('www.ftc.gov','ftc.gov'),u.hostname
+              assert re.fullmatch(r'[A-Za-z0-9 /-]{1,80}',a['MatterNumber'])
+              # Only official matter IDs and case page paths; no names or raw case text.
+              u='https://www.ftc.gov'+u.path
+              rows.append((a['MatterNumber'],d,typ,g,u))
+          assert len(rows)==m
+          out=pathlib.Path('out');out.mkdir();p=out/'ftc_action_leads.csv'
+          with p.open('w',newline='') as f:
+              w=csv.writer(f);w.writerow(['matter_id','agency_action_date','action_type','enforcement_group','official_matter_url']);w.writerows(sorted(set(rows)))
+          (out/'receipt.json').write_text(json.dumps({'provider':'https://www.ftc.gov/policy-notices/open-government/data-sets','group':g,'source_sha256':h,'source_rows':n,'scoped_actions':m,'distinct_rows':len(set(rows)),'sha256':H(p),'label':'Action dates only. Require dated contemporary case or announcement and historical issuer checks before use in market signals; complaints are not findings.'},indent=2))
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ftc-enforcement-${{ matrix.group }}
+          path: out/
+          retention-days: 2
