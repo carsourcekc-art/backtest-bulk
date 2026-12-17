@@ -1,0 +1,54 @@
+name: FDIC bank closure and resolution metadata
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/fdic_bank_closure_dates.yml
+permissions:
+  contents: read
+jobs:
+  failures:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Verify all FDIC BankFind failure rows in the requested years
+        run: |
+          python - <<'PY'
+          from urllib.request import urlopen, Request
+          from urllib.parse import urlencode, urlsplit
+          from datetime import datetime
+          from pathlib import Path
+          import csv, hashlib, json
+          fields="NAME,CERT,FIN,FAILDATE,FAILYR,RESTYPE1,BIDNAME,URL"
+          u="https://api.fdic.gov/banks/failures?"+urlencode({"filters":"FAILYR:[2020 TO 2026]","fields":fields,"limit":100,"sort_by":"FAILDATE","sort_order":"ASC"})
+          with urlopen(Request(u,headers={"User-Agent":"Historical Public Regulatory Data Research OpenAI Dot support@openai.com"}),timeout=25) as res:
+              assert res.geturl().startswith("https://api.fdic.gov/banks/failures?")
+              raw=res.read(2000001)
+          assert len(raw)<=2000000
+          x=json.loads(raw)
+          total=int(x["meta"]["total"])
+          assert 0<total<=100 and total==len(x["data"])
+          rows=[]
+          for entry in x["data"]:
+              r=entry["data"]
+              d=datetime.strptime(r["FAILDATE"],"%m/%d/%Y").date().isoformat()
+              assert "2020-01-01"<=d<="2026-12-31"
+              if not "2020-05-20"<=d<="2026-05-19":continue
+              v=(r.get("URL") or "").strip()
+              if urlsplit(v).hostname not in ("fdic.gov","www.fdic.gov","archive.fdic.gov"):v=""
+              rows.append([int(r["CERT"]),str(r.get("FIN") or ""),r["NAME"],d,r.get("RESTYPE1") or "",r.get("BIDNAME") or "",v])
+          assert rows and len({(r[0],r[3]) for r in rows})==len(rows)
+          out=Path("out")
+          out.mkdir()
+          p=out/"fdic_bank_resolution_metadata.csv"
+          with p.open("w",newline="") as f:
+              w=csv.writer(f)
+              w.writerow(["fdic_certificate","fdic_fin","bank_name","fdic_effective_date","official_resolution_code","reported_acquiring_bank","fdic_announcement_url"])
+              w.writerows(sorted(rows))
+          (out/"receipt.json").write_text(json.dumps({"source":u,"response_sha256":hashlib.sha256(raw).hexdigest(),"reported_total_year_bucket":total,"in_backtest_effective_date_range":len(rows),"sha256":hashlib.sha256(p.read_bytes()).hexdigest(),"scope":"FDIC bank-level resolution records only. Effective date is distinct from verified public announcement timestamp, holding company's stock delisting, price, or shareholder payout. No loss estimates."},indent=2))
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: fdic-bank-resolution-metadata-2020-2026
+          path: out/
+          retention-days: 2
