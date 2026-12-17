@@ -1,0 +1,98 @@
+name: ClinicalTrials.gov industry results posting history
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/clinical_trials_results.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: public-nih-clinical-trial-posting-dates
+  cancel-in-progress: false
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 14
+    name: ClinicalTrials.gov ${{ matrix.chunk }}
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        chunk: ['2020-2021', '2022-2023', '2024-2026']
+    steps:
+      - name: Fetch public result dates in bulk pages
+        env:
+          CHUNK: ${{ matrix.chunk }}
+        shell: bash
+        run: |
+          mkdir out
+          python3 - <<'PY'
+          import csv,datetime as dt,gzip,hashlib,json,os,pathlib,re,time,urllib.parse,urllib.request
+          p=pathlib.Path('out')
+          first,last=map(int,os.environ['CHUNK'].split('-'))
+          endpoint='https://clinicaltrials.gov/api/v2/studies'
+          receipts=[]
+          for y in range(first,last+1):
+              begin=max(dt.date(y,1,1),dt.date(2020,5,20)).isoformat()
+              end=min(dt.date(y,12,31),dt.date(2026,5,19)).isoformat()
+              q=dict(format='json',pageSize=1000,countTotal='true',query_term=f'AREA[ResultsFirstPostDate]RANGE[{begin}, {end}] AND AREA[LeadSponsorClass]INDUSTRY',fields='NCTId,LeadSponsorName,LeadSponsorClass,StudyType,Phase,ResultsFirstPostDate,StudyFirstPostDate')
+              q['query.term']=q.pop('query_term')
+              rec=dict(year=y,start=begin,end=end,status='failed',page_sha256=[])
+              staged={}
+              try:
+                  total=None
+                  tokens=set()
+                  for _ in range(60):
+                      url=endpoint+'?'+urllib.parse.urlencode(q)
+                      for attempt in range(3):
+                          try:
+                              with urllib.request.urlopen(url,timeout=28) as f:
+                                  assert urllib.parse.urlsplit(f.geturl()).hostname=='clinicaltrials.gov'
+                                  raw=f.read(15_000_001)
+                              assert len(raw)<=15_000_000
+                              break
+                          except Exception:
+                              if attempt==2: raise
+                              time.sleep(2**attempt)
+                      obj=json.loads(raw)
+                      rec['page_sha256'].append(hashlib.sha256(raw).hexdigest())
+                      if total is None: total=int(obj['totalCount'])
+                      if 'totalCount' in obj: assert total==int(obj['totalCount'])
+                      for item in obj['studies']:
+                          trial=item['protocolSection']
+                          nid=trial['identificationModule']['nctId']
+                          sponsor=trial['sponsorCollaboratorsModule']['leadSponsor']
+                          status=trial['statusModule']
+                          design=trial['designModule']
+                          date=status['resultsFirstPostDateStruct']['date']
+                          assert re.fullmatch(r'NCT[0-9]{8}',nid) and nid not in staged and sponsor['class']=='INDUSTRY' and begin<=date<=end
+                          name=sponsor.get('name','')
+                          if not re.search(r'\b(?:inc|corp|corporation|llc|ltd|limited|gmbh|plc|ag|pharma|pharmaceutical|pharmaceuticals|biotech|biopharma|therapeutics|biosciences|laboratories|co|company|research|group|s\.?a)\b',name,re.I):
+                              name=''
+                          staged[nid]=(nid,date,status.get('studyFirstPostDateStruct',{}).get('date',''),name,design.get('studyType',''),'|'.join(design.get('phases',[])))
+                      tok=obj.get('nextPageToken')
+                      if not tok: break
+                      assert tok not in tokens
+                      tokens.add(tok)
+                      q['pageToken']=tok
+                      time.sleep(0.45)
+                  assert len(staged)==total
+                  path=p/f'{y}.csv.gz'
+                  with gzip.open(path,'wt',newline='') as f:
+                      w=csv.writer(f)
+                      w.writerow(['nct_id','registry_results_first_posted','registry_study_first_posted','current_industry_sponsor_candidate','current_study_type','current_phases'])
+                      w.writerows(staged[k] for k in sorted(staged))
+                  rec.update(status='date_metadata_verified',registry_rows=len(staged),organization_candidates=sum(bool(x[3]) for x in staged.values()),sha256=hashlib.sha256(path.read_bytes()).hexdigest())
+              except Exception as e:
+                  rec['error']=type(e).__name__+': '+str(e)[:160]
+              receipts.append(rec)
+              print(y,rec['status'],rec.get('registry_rows',0),rec.get('error',''),flush=True)
+              (p/'receipt.json').write_text(json.dumps(dict(receipts=receipts,scope='Results First Posted dates are registry dates, not press releases or completion. Sponsor and phase are current snapshot, never assumed to be contemporaneous. No intervention, condition, clinical findings, investigator or patient information extracted.'),indent=2))
+          if not any(r['status']=='date_metadata_verified' for r in receipts): raise SystemExit('No validated source years')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: clinicaltrials-results-dates-${{ matrix.chunk }}
+          path: out/
+          retention-days: 3
