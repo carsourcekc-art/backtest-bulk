@@ -31,6 +31,11 @@ def get(rel, cap):
 
 def one(body, acc, form, filed):
     s=body.decode("utf-8","replace").replace("\r","")
+    block=re.search(r"(?is)&lt;SEC-HEADER&gt;(.*?)&lt;/SEC-HEADER&gt;",s)
+    if block:s=block.group(1)
+    else:
+        block=re.search(r"(?is)<SEC-HEADER>(.*?)</SEC-HEADER>",s)
+        if block:s=block.group(1)
     s=re.sub(r"(?i)<ACCEPTANCE-DATETIME>", "ACCEPTANCE-DATETIME: ",s)
     s=re.sub(r"(?i)</SEC-HEADER>", "\nSTOP-SEC-HEADER\n",s)
     s=re.sub(r"<[^>]+>","",s)
