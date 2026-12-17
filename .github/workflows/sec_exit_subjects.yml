@@ -1,0 +1,139 @@
+name: Verify SEC going private and tender target subjects
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/sec_exit_subjects.yml
+permissions:
+  contents: read
+jobs:
+  subject:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        year: [2020,2021,2022,2023,2024,2025,2026]
+    steps:
+      - name: Resolve the actual subject company from public SEC headers
+        env:
+          YEAR: ${{ matrix.year }}
+          SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT || 'Historical Data Research OpenAI Dot support@openai.com' }}
+        run: |
+          python - <<'PY'
+          import csv,hashlib,html,io,json,os,re,time,urllib.request,urllib.error
+          from collections import Counter,defaultdict
+          from datetime import datetime
+          from pathlib import Path
+          ROOT="https://www.sec.gov/Archives/"
+          UA=os.environ['SEC_USER_AGENT']
+          LO,HI="2020-05-20","2026-05-19"
+          YEAR=int(os.environ["YEAR"])
+          FORMS={"SC 13E3","SC 14D9"}
+          out=Path("out");out.mkdir(exist_ok=True)
+          def get(rel,limit):
+              url=ROOT+rel
+              for i in range(2):
+                  time.sleep(1.12 if i==0 else 5)
+                  try:
+                      with urllib.request.urlopen(urllib.request.Request(url,headers={"User-Agent":UA,"Accept-Encoding":"identity","Connection":"close"}),timeout=18) as r:
+                          if r.geturl()!=url:raise ValueError("unexpected_redirect")
+                          b=r.read(limit+1)
+                          if len(b)>limit:raise ValueError("excess_response")
+                          return b
+                  except urllib.error.HTTPError as e:
+                      if e.code not in (500,502,503,504) or i:raise
+                  except (TimeoutError,urllib.error.URLError):
+                      if i:raise
+          def parse(raw,acc,form,filed):
+              s=raw.decode("utf-8","replace").replace("\r","")
+              m=re.search(r"(?is)&lt;SEC-HEADER&gt;(.*?)&lt;/SEC-HEADER&gt;|<SEC-HEADER>(.*?)</SEC-HEADER>",s)
+              if m: s=m.group(1) or m.group(2)
+              s=re.sub(r"(?i)<ACCEPTANCE-DATETIME>","ACCEPTANCE-DATETIME: ",s)
+              s=html.unescape(re.sub(r"<[^>]+>","",s)).replace("\xa0"," ")
+              s=re.sub(r"(?i)<ACCEPTANCE-DATETIME>","ACCEPTANCE-DATETIME: ",s)
+              s=re.split(r"(?i)</SEC-HEADER>",s,maxsplit=1)[0]
+              keys={}
+              for label, pattern in [('ACCESSION NUMBER',r'\d{10}-\d{2}-\d{6}'),('CONFORMED SUBMISSION TYPE',r'[^\n]+'),('FILED AS OF DATE',r'\d{8}'),('ACCEPTANCE-DATETIME',r'\d{14}')]:
+                  hit=re.search(r"(?m)^[ \t]*"+label+r":[ \t]*("+pattern+r")[ \t]*$",s)
+                  if not hit:return None
+                  keys[label]=hit.group(1).strip()
+              if keys['ACCESSION NUMBER']!=acc or keys['CONFORMED SUBMISSION TYPE']!=form or keys['FILED AS OF DATE']!=filed.replace("-",""):return None
+              stamp=datetime.strptime(keys['ACCEPTANCE-DATETIME'],"%Y%m%d%H%M%S").isoformat()
+              if stamp[:10]>filed:return None
+              ciks=set()
+              role=False
+              for line in s.splitlines():
+                  l=line.strip()
+                  if l=="SUBJECT COMPANY:": role=True;continue
+                  if l in ('FILED BY:','REPORTING OWNER:','ISSUER:','FILER:','CO-FILER:','DEPOSITOR:','SRO:'):role=False;continue
+                  if role and (m:=re.fullmatch(r"CENTRAL INDEX KEY:[ \t]*(\d{1,10})",l)):ciks.add(int(m.group(1)))
+              if len(ciks)!=1 or min(ciks)<1:return None
+              return (min(ciks),filed,stamp,acc,form)
+          # Known official sample checks accession, form, subject and timestamps without emitting it.
+          example=get("edgar/data/1849380/000089710124000489/0000897101-24-000489-index-headers.html",4_000_000)
+          assert parse(example,"0000897101-24-000489","SC 13G","2024-10-01")== (1849380,"2024-10-01","2024-10-01T17:01:18","0000897101-24-000489","SC 13G")
+          targets=defaultdict(set); archives=[]; misses=[]; success=[]; tally=Counter(); stop=None
+          for q in range(1,5):
+              if (YEAR,q)<(2020,2) or (YEAR,q)>(2026,2):continue
+              path=f"edgar/full-index/{YEAR}/QTR{q}/master.idx"
+              try:raw=get(path,32_000_000)
+              except urllib.error.HTTPError as e:
+                  archives.append({"quarter":q,"http":e.code})
+                  if e.code in (403,429):stop=f"index_http_{e.code}";break
+                  continue
+              txt=raw.decode("latin-1")
+              assert "CIK|Company Name|Form Type|Date Filed|Filename" in txt
+              archives.append({"quarter":q,"sha256":hashlib.sha256(raw).hexdigest()})
+              for line in txt.splitlines():
+                  s=line.split("|")
+                  if len(s)!=5 or s[2] not in FORMS or not LO<=s[3]<=HI:continue
+                  m=re.fullmatch(r"edgar/data/(\d{1,10})/(\d{10}-\d{2}-\d{6})\.txt",s[4])
+                  if m:targets[(s[3],m.group(2),s[2])].add(m.group(1))
+          assert len(targets)<1200
+          byacc=Counter(acc for d,acc,f in targets)
+          def save():
+              p=out/"verified_subjects.csv"
+              with p.open('w',newline='') as f:
+                  c=csv.writer(f);c.writerow(['subject_issuer_cik','sec_filed_date','sec_accepted_at_eastern','accession','form']);c.writerows(success)
+              u=out/"unresolved_accessions.csv"
+              with u.open('w',newline='') as f:
+                  c=csv.writer(f);c.writerow(['filed_date','accession','form','reason']);c.writerows(misses)
+              rep={'year':YEAR,'forms':sorted(FORMS),'scope':'initial filings, subject company role, historical filing date and accession only; no deal outcomes, realized returns, bodies, or filer identity','archives':archives,'status':'PARTIAL' if stop or any('http' in x for x in archives) or not targets or any(k.startswith('net_') for k in tally) else 'COMPLETE','verified':len(success),'scheduled':len(targets),'unresolved':len(misses),'not_attempted':len(targets)-len(success)-len(misses),'reasons':dict(tally),'stop':stop,'sha256':hashlib.sha256(p.read_bytes()).hexdigest(),'unresolved_sha256':hashlib.sha256(u.read_bytes()).hexdigest()}
+              tmp=out/'receipt.tmp';tmp.write_text(json.dumps(rep,indent=2));tmp.replace(out/'receipt.json')
+          save(); net=0
+          for i,((date,acc,form),paths) in enumerate(sorted(targets.items())):
+              if stop:break
+              matched=set();missing='no_exact_subject';transient=False
+              if byacc[acc]!=1 or len(paths)>5:
+                  missing='ambiguous_index_rows';paths=()
+              for cik in sorted(paths):
+                  rel=f"edgar/data/{cik}/{acc.replace('-','')}/{acc}-index-headers.html"
+                  try:
+                      hit=parse(get(rel,4_000_000),acc,form,date)
+                      if hit:matched.add(hit)
+                  except urllib.error.HTTPError as e:
+                      if e.code in (403,429):stop=f"headers_http_{e.code}";missing=stop;break
+                      if e.code not in (404,410):transient=True;missing=f"net_http_{e.code}"
+                  except (TimeoutError,urllib.error.URLError):
+                      transient=True;missing='net_timeout'
+                  except (ValueError,OverflowError):
+                      missing='malformed_header'
+              if len(matched)==1 and not stop and not transient:success.append(next(iter(matched)));net=0
+              else:
+                  if len(matched)>1:missing='conflicting_subject_roles'
+                  misses.append((date,acc,form,missing));tally[missing]+=1
+                  net=net+1 if transient else 0
+              if net>=5:stop='consecutive_network_errors'
+              if (i+1)%25==0:save()
+          save()
+          print((out/'receipt.json').read_text())
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: verified-sec-exit-subjects-${{ matrix.year }}
+          path: out/
+          if-no-files-found: warn
+          retention-days: 2
