@@ -1,5 +1,5 @@
 """Read from public SEC Notes only; emit dated as-filed US GAAP segment facts."""
-import argparse,csv,datetime as dt,hashlib,io,json,re,tempfile,zipfile
+import argparse,csv,datetime as dt,hashlib,io,json,math,re,tempfile,zipfile
 from decimal import Decimal,InvalidOperation,getcontext
 getcontext().prec=44
 from pathlib import Path
@@ -16,7 +16,7 @@ FORMS={'10-K','10-K/A','10-Q','10-Q/A','20-F','20-F/A','40-F','40-F/A'}
 A=re.compile(r'^(20[0-9]{2})(?:q([1-4])|_(0[1-9]|1[0-2]))_notes\.zip$',re.I)
 DU=dt.timedelta(days=1)
 csv.field_size_limit(4_194_304)
-COLS=pa.schema([('cik',pa.int64()),('accession',pa.string()),('form',pa.string()),('filing_date',pa.date32()),('accepted_eastern_local',pa.timestamp('ms')),('visible_on',pa.date32()),('fiscal_report_period',pa.date32()),('fact_period_end',pa.date32()),('quarters',pa.int16()),('duration_months',pa.decimal128(10,4)),('period_end_day_offset',pa.decimal128(10,4)),('concept',pa.string()),('taxonomy_version',pa.string()),('currency',pa.string()),('sec_dimensional_hash',pa.string()),('business_segment_id',pa.string()),('geography_segment_id',pa.string()),('product_segment_id',pa.string()),('fact_priority',pa.int16()),('source_decimals',pa.int16()),('reported_value',pa.decimal128(36,4))])
+COLS=pa.schema([('cik',pa.int64()),('accession',pa.string()),('form',pa.string()),('filing_date',pa.date32()),('accepted_eastern_local',pa.timestamp('ms')),('visible_on',pa.date32()),('fiscal_report_period',pa.date32()),('fact_period_end',pa.date32()),('quarters',pa.int16()),('duration_offset_fraction',pa.float64()),('period_end_offset_fraction',pa.float64()),('concept',pa.string()),('taxonomy_version',pa.string()),('currency',pa.string()),('sec_dimensional_hash',pa.string()),('business_segment_id',pa.string()),('geography_segment_id',pa.string()),('product_segment_id',pa.string()),('fact_priority',pa.int16()),('source_decimals',pa.int16()),('reported_value',pa.decimal128(36,4))])
 
 def plan(year):
     p=Links();p.feed(get(INDEX).decode())
@@ -41,6 +41,12 @@ def value(x,scale=4,integral=32):
     if not d.is_finite() or abs(d)>=10**integral or d!=d.quantize(Decimal(10)**-scale):raise ValueError()
     return d
 
+def offset_value(x):
+    if not x:return None
+    v=float(x)
+    if not math.isfinite(v):raise ValueError('bad_offsets')
+    return v
+
 def day(x):return dt.datetime.strptime(x[:8],'%Y%m%d').date()
 def member(z,name):
     matches=[x for x in z.namelist() if Path(x).name.lower()==name+'.tsv']
@@ -56,7 +62,7 @@ def tables(z,name):
          yield dict(zip(fields,v))
 
 def extract(z,lo,hi,emit):
-    seen=set(); subs={}; dims={}
+    seen=set(); subs={}; dims={}; invalid_reasons={}
     counts=dict(submissions=0,dimensions=0,numeric_records=0,other_tags=0,filing_outside_selection=0,missing_or_nonselected_dimension=0,excluded_coregistrar=0,invalid_selected=0,exact_duplicates=0,emitted=0)
     for r in tables(z,'sub'):
       counts['submissions']+=1
@@ -90,19 +96,25 @@ def extract(z,lo,hi,emit):
         if len(short)<2 or short[1] not in TOKENS:counts['other_tags']+=1;continue
         try:
           fields2=row(raw)
-          if len(fields)!=len(fields2):raise ValueError()
+          if len(fields)!=len(fields2):raise ValueError('row_width')
           r=dict(zip(fields,fields2))
           if r['adsh'] not in subs:counts['filing_outside_selection']+=1;continue
           sub=subs[r['adsh']]
           ident=r['dimh'].lower().removeprefix('0x')
           if ident not in dims:counts['missing_or_nonselected_dimension']+=1;continue
           if r.get('coreg','').strip():counts['excluded_coregistrar']+=1;continue
-          if not re.fullmatch(r'us-gaap/20[0-9]{2}',r['version']) or not re.fullmatch('[A-Z]{3}',r['uom']):raise ValueError()
+          if not re.fullmatch(r'us-gaap/20[0-9]{2}',r['version']):raise ValueError('non_gaap_taxonomy')
+          if not re.fullmatch('[A-Z]{3}',r['uom']):raise ValueError('noncurrency_unit')
           factday=day(r['ddate']);n=int(r['qtrs']);ip=int(r['iprx']);price=value(r['value'])
-          if factday>sub[5] or not 0<=n<=40 or not 0<=ip<=99 or price is None:raise ValueError()
+          if factday>sub[5]:raise ValueError('fact_period_after_availability')
+          if not 0<=n<=40 or not 0<=ip<=99:raise ValueError('duration_or_priority_outside_scope')
+          if price is None:raise ValueError('missing_reported_value')
           dp=int(r['dcml']) if r.get('dcml') else None
-          duration=value(r.get('durp'),integral=6);offset=value(r.get('datp'),integral=6)
-        except (csv.Error,UnicodeError,ValueError,InvalidOperation,KeyError,StopIteration):
+          duration=offset_value(r.get('durp'));offset=offset_value(r.get('datp'))
+        except (csv.Error,UnicodeError,ValueError,InvalidOperation,KeyError,StopIteration) as e:
+          allow={'bad_offsets','row_width','non_gaap_taxonomy','noncurrency_unit','fact_period_after_availability','duration_or_priority_outside_scope','missing_reported_value'}
+          reason=str(e) if str(e) in allow else type(e).__name__
+          invalid_reasons[reason]=invalid_reasons.get(reason,0)+1
           counts['invalid_selected']+=1;continue
         # Custom dimension names are public filing identifiers but could embed personal names:
         # retain stable issuer+axis hashes and the complete SEC dimensional hash, never raw labels.
@@ -111,6 +123,7 @@ def extract(z,lo,hi,emit):
         if v in seen:counts['exact_duplicates']+=1;continue
         seen.add(v);emit(v);counts['emitted']+=1
     assert counts['numeric_records']==sum(v for k,v in counts.items() if k not in ('submissions','dimensions','numeric_records'))
+    counts['invalid_reasons']=invalid_reasons
     return counts
 
 def run(year,out,archives=None):
@@ -148,7 +161,7 @@ def run(year,out,archives=None):
     n=sum(r['counts']['emitted'] for r in receipts)
     if not n:raise ValueError('No eligible dimensional facts')
     (out/'manifest.json').write_text(json.dumps(dict(status='TEST_ONLY' if archives else 'PASS',source=INDEX,year=year,rows=n,archives=receipts,concepts=sorted(TAGS),
-      availability='Only at trading sessions strictly after max(original SEC filed day, EDGAR accepted Eastern date). No consolidated dimensionless figures or raw labels. Repeated facts/amendments remain as-filed. Never sum across dimension contexts. Fact period is SEC month-rounded; retain duration and period offset.'),indent=2))
+      availability='Only at trading sessions strictly after max(original SEC filed day, EDGAR accepted Eastern date). No consolidated dimensionless figures or raw labels. Repeated facts/amendments remain as-filed. Never sum across dimension contexts. Fact period is SEC month-rounded; retain SEC source fractions for duration and month-end offsets.'),indent=2))
 if __name__=='__main__':
   p=argparse.ArgumentParser(description=__doc__);p.add_argument('year',type=int,choices=range(2020,2027));p.add_argument('--out',type=Path,required=True);p.add_argument('--archives',nargs='+',type=Path)
   a=p.parse_args();run(a.year,a.out,a.archives)
