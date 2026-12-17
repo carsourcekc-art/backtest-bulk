@@ -4,7 +4,7 @@ from pathlib import Path
 BASE='https://www.sec.gov'
 INDEX=BASE+'/enforcement-litigation/litigation-releases'
 START,END=dt.date(2020,5,1),dt.date(2026,5,31)
-LINK=re.compile(r'/enforcement-litigation/litigation-releases/lr-(\d{4,7})')
+LINK=re.compile(r"""/enforcement-litigation/litigation-releases/lr-?(\d{4,7})(?:[a-z]|-\d{1,2})?(?=['"])""")
 CORP=re.compile(r'\b(?:inc|incorporated|corp|corporation|ltd|limited|plc|llc|llp|ag|sa|nv|se|co|company)$')
 TAGS=re.compile(r'<[^>]+>')
 def plain(s): return ' '.join(html.unescape(TAGS.sub(' ',s)).split())
@@ -29,9 +29,9 @@ def parse(b,y):
     for row in re.findall(r'<tr\b[^>]*>(.*?)</tr>',tbody[0],re.S):
         dates=re.findall(r'<time\b[^>]*>(.*?)</time>',row,re.S)
         name=re.search(r"<div class=['\"]release-view__respondents['\"]>(.*?)</div>",row,re.S)
-        rel=re.search(r'<span class="view-table_subfield_value">LR-(\d{4,7})(?:\s*[,<])',row)
-        link=LINK.search(name[1]) if name else None
-        if len(dates)!=1 or not link or not rel or rel[1]!=link[1]: raise ValueError('index row shape')
+        links=LINK.findall(name[1]) if name else []
+        link=LINK.search(name[1]) if len(links)==1 else None
+        if len(dates)!=1 or not link: raise ValueError('index row shape')
         ss=plain(dates[0]).replace('.','').replace('Sept ','Sep ')
         d=None
         for fmt in ('%b %d, %Y','%B %d, %Y'):
@@ -41,7 +41,7 @@ def parse(b,y):
         refs=row.split('view-table_subfield_see_also',1)[1] if 'view-table_subfield_see_also' in row else ''
         kinds=' '.join(plain(s).lower() for s in re.findall(r'<a\b[^>]*>(.*?)</a>',refs,re.S))
         flags=tuple(int(bool(re.search(rx,kinds))) for rx in (r'\bcomplaint\b',r'\bsettlement\b',r'\bfinal judgment\b'))
-        rows.append((int(rel[1]),d,BASE+link[0],plain(name[1]),flags))
+        rows.append((int(link[1]),d,BASE+link[0],plain(name[1]),flags))
     if not rows: raise ValueError('empty index page')
     return rows, bool(re.search(r'<a\b[^>]*\brel="next"',page))
 def prior(y,raw_sources):
@@ -75,8 +75,8 @@ def main():
         b=get(u); src.append((u,hashlib.sha256(b).hexdigest()))
         arr,nxt=parse(b,y)
         for k,d,l,n,f in arr:
-            if k in rows: raise ValueError('duplicate release listing')
-            rows[k]=(d,l,n,f)
+            if l in rows: raise ValueError('duplicate release listing')
+            rows[l]=(k,d,n,f)
         if not nxt: break
     else: raise ValueError('pagination bound')
     itr=prior(y,src)
@@ -86,7 +86,7 @@ def main():
     ctr=defaultdict(int)
     with fpath.open('w',newline='') as f:
         w=csv.writer(f); w.writerow(fn)
-        for k,(d,l,n,flags) in sorted(rows.items()):
+        for l,(k,d,n,flags) in sorted(rows.items(),key=lambda v:(v[1][0],v[0])):
             if not START<=d<=END: continue
             ctr['release_count']+=1
             hits=match(n,d,itr)
