@@ -15,19 +15,19 @@ FORMS={"SC 13G":"13G","SCHEDULE 13G":"13G"}
 def get(rel, cap):
     if not re.fullmatch(r"edgar/(full-index/\d{4}/QTR[1-4]/master.zip|data/\d{1,10}/\d{18}/\d{10}-\d{2}-\d{6}-index-headers.html)",rel):
         raise ValueError("unexpected SEC path")
-    for attempt in range(4):
+    for attempt in range(2):
         time.sleep(1.06 if attempt==0 else 3*(2**attempt))
         try:
             req=urllib.request.Request(ROOT+rel,headers={"User-Agent":UA,"Accept-Encoding":"identity","Connection":"close"})
-            with urllib.request.urlopen(req,timeout=45) as r:
+            with urllib.request.urlopen(req,timeout=18) as r:
                 if r.geturl()!=ROOT+rel: raise ValueError("redirect refused")
                 data=r.read(cap+1)
             if len(data)>cap: raise ValueError("response too large")
             return data
         except urllib.error.HTTPError as e:
-            if e.code in (403,404) or attempt==3: raise
+            if e.code in (403,404) or attempt==1: raise
         except (TimeoutError, urllib.error.URLError):
-            if attempt==3: raise
+            if attempt==1: raise
 
 def one(body, acc, form, filed):
     s=body.decode("utf-8","replace").replace("\r","")
@@ -87,25 +87,60 @@ for q in (Q,):
     quarters.append({"quarter":q,"sha256":hashlib.sha256(raw).hexdigest(),"candidate_index_rows":count})
     print(f"Quarter {q}: {count} candidate rows",flush=True)
 assert 0<len(targets)<=7000,"initial 13G quarter volume exceeds bounded runner scope"
-valid=[];reason=Counter();accessions=set()
-for k,((dt,acc,f),candidates) in enumerate(sorted(targets.items()),1):
-    if acc in accessions: reason["duplicate_accession"]+=1;continue
-    accessions.add(acc)
-    if len(candidates)>8: reason["ambiguous_archive_path"]+=1;continue
-    output=None
-    for c in sorted(candidates):
-        rel=f"edgar/data/{c}/{acc.replace('-','')}/{acc}-index-headers.html"
-        try:
-            output=one(get(rel,4_000_000),acc,f,dt)
-            if output: break
-        except urllib.error.HTTPError as e:
-            if e.code not in (403,404): raise
-            reason[f"header_attempt_http_{e.code}"]+=1
-    if output: valid.append(output)
-    else: reason["unverified_or_unavailable_subject"]+=1
-    if k%200==0:print(f"Checked {k}/{len(targets)} filings; {len(valid)} with exact subjects",flush=True)
-assert valid and len({r[3] for r in valid})==len(valid) and len(valid)+sum(reason[x] for x in ["duplicate_accession","ambiguous_archive_path","unverified_or_unavailable_subject"])==len(targets)
+valid=[];reason=Counter();accessions=set();unresolved=[];net_streak=0;processed=0
 p=OUT/"beneficial_ownership_initial_13g.csv"
+p.open("w").close()
+header=["subject_issuer_cik","sec_filed_date","sec_accepted_at_eastern","accession","schedule","is_amendment"]
+def checkpoint():
+    failed_count=len(targets)-len(valid)
+    status="PASS" if processed==len(targets) and not unresolved else "PARTIAL_AUDIT"
+    if status=="PASS" and not valid:status="PARTIAL_AUDIT"
+    with (OUT/"unresolved_accessions.csv").open("w",newline="") as o:
+        w=csv.writer(o);w.writerow(["filed_date","accession","schedule","unresolved_reason"]);w.writerows(unresolved)
+    meta={"status":status,"year":YEAR,"method":"SEC master indexes plus exact SEC subject CIK; filing acceptance is not a guarantee of exact public timestamp; use next session or later; no holdings amount or percentage inferred","coverage":{"published_subject_rows":len(valid),"scheduled_candidates":len(targets),"processed_candidates":processed,"remaining_unattempted":len(targets)-processed,"excluded":dict(reason)},"source_quarters":quarters,"sha256":hashlib.sha256(p.read_bytes()).hexdigest(),"unresolved_sha256":hashlib.sha256((OUT/"unresolved_accessions.csv").read_bytes()).hexdigest()}
+    tmp=OUT/"receipt.tmp"
+    tmp.write_text(json.dumps(meta,indent=2)+"\n")
+    tmp.replace(OUT/"receipt.json")
+
 with p.open("w",newline="") as out:
-    w=csv.writer(out);w.writerow(["subject_issuer_cik","sec_filed_date","sec_accepted_at_eastern","accession","schedule","is_amendment"]);w.writerows(valid)
-(OUT/"receipt.json").write_text(json.dumps({"status":"PASS","year":YEAR,"quarter":Q,"method":"SEC quarterly master indexes and exact SEC subject header; acceptance not exact public time; use no earlier than next market session; no ownership percentage or position inferred","coverage":{"published_subject_rows":len(valid),"scheduled_candidates":len(targets),"excluded":dict(reason)},"source_quarters":quarters,"sha256":hashlib.sha256(p.read_bytes()).hexdigest()},indent=2)+"\n")
+    w=csv.writer(out);w.writerow(header);out.flush();checkpoint()
+    for k,((dt,acc,f),candidates) in enumerate(sorted(targets.items()),1):
+        processed=k
+        if acc in accessions:
+            reason["duplicate_accession"]+=1
+            unresolved.append([dt,acc,f,"duplicate_accession"])
+            continue
+        accessions.add(acc)
+        if len(candidates)>8:
+            reason["ambiguous_archive_path"]+=1
+            unresolved.append([dt,acc,f,"ambiguous_archive_path"])
+            continue
+        output=None; transient=False; limited=False
+        for c in sorted(candidates):
+            rel=f"edgar/data/{c}/{acc.replace('-','')}/{acc}-index-headers.html"
+            try:
+                output=one(get(rel,4_000_000),acc,f,dt)
+                if output:break
+            except urllib.error.HTTPError as e:
+                reason[f"header_attempt_http_{e.code}"]+=1
+                if e.code in (403,429):
+                    limited=True;break
+                if e.code not in (404,410):transient=True
+            except (TimeoutError,urllib.error.URLError):
+                transient=True;reason["header_attempt_timeout"]+=1
+            except ValueError:
+                reason["header_attempt_malformed"]+=1
+        if output:
+            valid.append(output);w.writerow(output);net_streak=0
+        else:
+            kind="security_or_rate_limit" if limited else "transient_network" if transient else "unverified_subject"
+            reason[kind]+=1;unresolved.append([dt,acc,f,kind])
+            net_streak=net_streak+1 if transient or limited else 0
+        if k%100==0:
+            out.flush();checkpoint()
+            print(f"Checked {k}/{len(targets)} filings; {len(valid)} exact subjects",flush=True)
+        if net_streak>=12:
+            print("Stopped after repeated source errors; preserving partial audited output",flush=True);break
+    out.flush();checkpoint()
+assert len({r[3] for r in valid})==len(valid) and len(valid)+len(unresolved)==processed
+print(f"Finished checked={processed}/{len(targets)}, exact_subjects={len(valid)}, unresolved={len(unresolved)}",flush=True)
