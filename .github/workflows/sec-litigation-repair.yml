@@ -1,0 +1,43 @@
+name: SEC civil litigation catalog missing years repair
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/sec-litigation-repair.yml']
+permissions:
+  contents: read
+concurrency:
+  group: public-sec-litigation-releases
+  cancel-in-progress: false
+jobs:
+  releases:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    name: SEC litigation releases ${{ matrix.year }}
+    strategy:
+      max-parallel: 4
+      fail-fast: false
+      matrix:
+        year: [2021, 2023, 2024, 2026]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Normalize dated SEC index with prior issuer identity evidence
+        env:
+          YEAR: ${{ matrix.year }}
+          SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT || 'Historical Data Research OpenAI Dot support@openai.com' }}
+        run: python sec_litigation.py "$YEAR" --out "$RUNNER_TEMP/sec-order-output"
+      - name: Save structured fact metadata and evidence receipts only
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: sec-litigation-releases-${{ matrix.year }}
+          path: |
+            ${{ runner.temp }}/sec-order-output/release_index.csv
+            ${{ runner.temp }}/sec-order-output/receipt.json
+          if-no-files-found: error
+          retention-days: 2
+          compression-level: 0
