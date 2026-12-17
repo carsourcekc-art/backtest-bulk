@@ -86,7 +86,7 @@ def archive(c,zpath,scratch,lo,hi):
           CASE WHEN form='13F-HR' AND amendment_type='' THEN 'original'
                WHEN form='13F-HR/A' AND amendment_type LIKE '%RESTATEMENT%' THEN 'restatement'
                WHEN form='13F-HR/A' AND amendment_type LIKE '%NEW HOLDINGS%' THEN 'addition'
-               ELSE 'unknown' END action
+               ELSE 'unknown' END amendment_action
           FROM sub JOIN cover USING(acc)
           WHERE manager_cik>0 AND report_period IS NOT NULL AND report_period<=visible_date
           AND (cover_period IS NULL OR cover_period=report_period)
@@ -136,22 +136,22 @@ def finalize(c,year,out):
     # additions whose CUSIP has not already appeared under the current version. Same-CUSIP additive
     # amendments can be mixed accounts or duplicates; keep them outside aggregate instead of guessing.
     c.execute("""CREATE TEMP TABLE order_filings AS WITH orderable AS (
-      SELECT *,count(*) FILTER(WHERE action='original') OVER (PARTITION BY manager_cik,report_period
+      SELECT *,count(*) FILTER(WHERE amendment_action='original') OVER (PARTITION BY manager_cik,report_period
         ORDER BY visible_date,amend_no NULLS FIRST,acc ROWS UNBOUNDED PRECEDING) originals
-      FROM filings WHERE action<>'unknown'
+      FROM filings WHERE amendment_action<>'unknown'
       ), regular AS (
        SELECT *,
         row_number() OVER (PARTITION BY manager_cik,report_period ORDER BY visible_date,coalesce(amend_no,0),acc) seq
-       FROM orderable WHERE (action<>'original' OR originals=1)
+       FROM orderable WHERE (amendment_action<>'original' OR originals=1)
       ), state AS (
-       SELECT *, max(CASE WHEN action IN ('original','restatement') THEN seq END)
+       SELECT *, max(CASE WHEN amendment_action IN ('original','restatement') THEN seq END)
         OVER(PARTITION BY manager_cik,report_period ORDER BY seq ROWS UNBOUNDED PRECEDING) reset_seq
        FROM regular
       )
       SELECT * FROM state""")
     c.execute("""CREATE TEMP TABLE next_reset AS SELECT manager_cik,report_period,seq,
        lead(visible_date) OVER(PARTITION BY manager_cik,report_period ORDER BY seq) expire_on
-       FROM order_filings WHERE action IN ('original','restatement')""")
+       FROM order_filings WHERE amendment_action IN ('original','restatement')""")
     c.execute("""CREATE TEMP TABLE distinct_cusip AS SELECT DISTINCT cusip FROM positions""")
     import pyarrow as pa
     c.register('valid_cusip_in',pa.table({'cusip':pa.array([j[0] for j in c.execute('SELECT cusip FROM distinct_cusip').fetchall() if goodcusip(j[0])],type=pa.string())}))
@@ -220,9 +220,9 @@ def finalize(c,year,out):
       with d.open('rb') as f:h=hashlib.file_digest(f,'sha256').hexdigest()
       files.append(dict(file=d.name,size=d.stat().st_size,sha256=h,rows=count))
     if actual!=n:raise ValueError('output row count mismatch')
-    states=dict(c.execute('SELECT action,count(*) FROM filings GROUP BY 1').fetchall())
+    states=dict(c.execute('SELECT amendment_action,count(*) FROM filings GROUP BY 1').fetchall())
     return dict(files=files,rows=n,reported_action_counts=states,overlapping_amendment_security_rows_withheld=omitted,
-      orphan_additions_without_a_known_reset=c.execute("SELECT count(*) FROM order_filings WHERE action='addition' AND reset_seq IS NULL").fetchone()[0],
+      orphan_additions_without_a_known_reset=c.execute("SELECT count(*) FROM order_filings WHERE amendment_action='addition' AND reset_seq IS NULL").fetchone()[0],
       carry_in_count=c.execute("SELECT count(*) FROM published WHERE prior_carry_in").fetchone()[0],
       scope='Partial reported positions by filer CIK; not beneficial owners, ownership percentage, or all institutions. Excludes put/call, principal debt, ambiguous identifiers/filings and unknown amendments. Across annual lanes deduplicate equal CUSIP/period/date; prefer non-carry and its filing-year lane; do not sum. A filing date is only available at later sessions.',
       report_period_coverage='Current and preceding filing-year cohort; bootstrap prior filing year, plus older report quarters only if their root is observed in the loaded archives. Restatements replace and same-CUSIP additive amendments are held out.')
@@ -241,7 +241,7 @@ def main():
     receipts=[]
     with tempfile.TemporaryDirectory(prefix='form13f-',dir=scratch) as tmp:
       with duckdb.connect(str(Path(tmp)/'stage.duckdb'),config={'threads':2,'memory_limit':'2400MB','preserve_insertion_order':False,'temp_directory':str(Path(tmp)/'spill')}) as c:
-       c.execute("""CREATE TABLE filings(acc VARCHAR,manager_cik BIGINT,visible_date DATE,report_period DATE,form VARCHAR,amend_no INTEGER,action VARCHAR);
+       c.execute("""CREATE TABLE filings(acc VARCHAR,manager_cik BIGINT,visible_date DATE,report_period DATE,form VARCHAR,amend_no INTEGER,amendment_action VARCHAR);
        CREATE TABLE positions(acc VARCHAR,cusip VARCHAR,class_bits INTEGER,shares DECIMAL(34,4),value_usd HUGEINT)""")
        for variant in (a.archives or urls):
          if isinstance(variant,Path):
