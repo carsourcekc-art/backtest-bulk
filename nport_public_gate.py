@@ -75,19 +75,27 @@ def export(src,out,year):
           OR reported_funds_with_nav_weight IS NULL OR reported_funds_with_nav_weight NOT BETWEEN 0 AND reported_fund_series
           OR (reported_funds_with_nav_weight=0)<>(mean_reported_fund_weight_pct IS NULL))
           FROM {rel}""").fetchone()
-        bad_cusip=sum(x=='000000000' or not goodcusip(x) for (x,) in c.execute(f'SELECT DISTINCT cusip FROM {rel} WHERE cusip IS NOT NULL').fetchall())
-        if total!=raw['rows'] or total!=unique or total==0 or bad or bad_cusip:raise ValueError(f'Public gate validation failed: {total,unique,bad,bad_cusip}')
+        identifiers=[x for (x,) in c.execute(f'SELECT DISTINCT cusip FROM {rel} WHERE cusip IS NOT NULL').fetchall()]
+        valid_identifiers=[x for x in identifiers if x!='000000000' and goodcusip(x)]
+        bad_cusip=len(identifiers)-len(valid_identifiers)
+        if total!=raw['rows'] or total!=unique or total==0 or bad:raise ValueError(f'Public gate validation failed: {total,unique,bad,bad_cusip}')
+        import pyarrow as pa
+        c.register('valid_identifiers',pa.table({'cusip':pa.array(valid_identifiers,type=pa.string())}))
+        quarantine=c.execute(f'SELECT count(*) FROM {rel} ANTI JOIN valid_identifiers USING(cusip)').fetchone()[0]
+        if quarantine>=total:raise ValueError('All identifiers excluded')
         # Copy only explicitly typed columns into freshly encoded metadata, never upload or rename input bytes.
         results=[]
         for p in matched:
             target=out/p.name
+            valid_rows=c.execute(f'SELECT count(*) FROM read_parquet({q(p)}) SEMI JOIN valid_identifiers USING(cusip)').fetchone()[0]
+            if not valid_rows:continue
             projection=','.join(f'CAST({k} AS {v}) AS {k}' for k,v in COLS.items())
-            c.execute(f"""COPY (SELECT {projection} FROM read_parquet({q(p)}) ORDER BY cusip,report_date,visible_date)
+            c.execute(f"""COPY (SELECT {projection} FROM read_parquet({q(p)}) SEMI JOIN valid_identifiers USING(cusip) ORDER BY cusip,report_date,visible_date)
                 TO {q(target)} (FORMAT PARQUET,COMPRESSION ZSTD,ROW_GROUP_SIZE 32768)""")
             with target.open('rb') as f:digest=hashlib.file_digest(f,'sha256').hexdigest()
             results.append(dict(file=target.name,sha256=digest,bytes=target.stat().st_size,rows=c.execute(f'SELECT count(*) FROM read_parquet({q(target)})').fetchone()[0]))
-    if sum(r['rows'] for r in results)!=total:raise AssertionError('export row count mismatch')
-    report=dict(gate='nport-public-v1',year=year,rows=total,source=expected,artifacts=results,source_archives=archives)
+    if sum(r['rows'] for r in results)!=total-quarantine:raise AssertionError('export row count mismatch')
+    report=dict(gate='nport-public-v1',year=year,rows=total-quarantine,source_rows=total,quarantined_invalid_security_rows=quarantine,quarantined_invalid_distinct_identifiers=bad_cusip,source=expected,artifacts=results,source_archives=archives)
     (out/'manifest.json').write_text(json.dumps(report,indent=2)+'\n')
     return report
 
