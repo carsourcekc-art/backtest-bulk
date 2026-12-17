@@ -43,7 +43,7 @@ jobs:
                       doc=x.get('file_name','')
                       if not isinstance(name,str) or not name or not re.search(r'\b(?:inc|corp(?:oration)?|llc|ltd|limited|gmbh|plc|pharmaceuticals|biopharma|therapeutics|laboratories)\b',name,re.I): continue
                       if not re.fullmatch(r'[A-Za-z0-9._-]+\.pdf',doc,re.I): continue
-                      apps=sorted({y for y in (x.get('application_number') or []) if isinstance(y,str) and re.fullmatch(r'(?:NDA|BLA|ANDA) +[0-9]{5,7}',y)})
+                      apps=sorted({re.sub(r'^BL +','BLA ',y) for y in (x.get('application_number') or []) if isinstance(y,str) and re.fullmatch(r'(?:NDA|BLA|BL|ANDA) +[0-9]{5,7}',y)})
                       if not apps: continue
                       key=doc.casefold()
                       if key in observed: continue
