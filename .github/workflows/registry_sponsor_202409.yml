@@ -1,0 +1,45 @@
+name: Archived registry sponsor bridge
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/registry_sponsor_202409.yml
+permissions:
+  contents: read
+jobs:
+  corporate-sponsors:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Verify and project the September 2024 CTTI archive on Zenodo
+        run: |
+          curl -fsSL --retry 2 --max-time 240 https://zenodo.org/api/records/13984069/files/sponsors.txt/content -o sponsors.txt
+          echo 'c5323cc75af8568462df02a114be674b  sponsors.txt' | md5sum -c -
+          mkdir out
+          python - <<'PY'
+          import csv, hashlib, json,re
+          from pathlib import Path
+          rows=set()
+          with open('sponsors.txt',encoding='utf-8-sig',newline='') as f:
+              reader=csv.DictReader(f,delimiter='|')
+              assert {'nct_id','name','agency_class','lead_or_collaborator'}<=set(reader.fieldnames)
+              for row in reader:
+                  nct=row['nct_id']
+                  if not re.fullmatch(r'NCT[0-9]{8}',nct) or row['agency_class'].upper()!='INDUSTRY' or row['lead_or_collaborator'].lower()!='lead': continue
+                  name=' '.join(re.findall(r'[A-Z0-9]+',row['name'].upper()))
+                  if not name: continue
+                  rows.add((nct,hashlib.sha256(name.encode()).hexdigest()))
+          p=Path('out/sponsor_bridge.csv')
+          with p.open('w',newline='') as f:
+              w=csv.writer(f)
+              w.writerow(['nct_id','normalized_industry_lead_sponsor_sha256'])
+              w.writerows(sorted(rows))
+          assert len(rows)>1000
+          Path('out/receipt.json').write_text(json.dumps({'source':'https://zenodo.org/records/13984069','archive_date':'2024-09-27','license':'CC-BY-4.0','scope':'NCT and hash of normalized INDUSTRY lead sponsor only; no outcomes, names, or interventional details','rows':len(rows),'sha256':hashlib.sha256(p.read_bytes()).hexdigest()}))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: registry-sponsor-bridge-202409
+          path: out/
+          if-no-files-found: error
+          retention-days: 2
