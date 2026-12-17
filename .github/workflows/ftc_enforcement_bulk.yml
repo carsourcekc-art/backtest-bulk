@@ -34,7 +34,7 @@ jobs:
               d=datetime.datetime.strptime(raw,'%m/%d/%Y %H:%M:%S').date().isoformat()
               if not '2020-05-20'<=d<='2026-05-19':continue
               typ=a.get('MatterEnforcementType') or a.get('Matter Enforcement Type')
-              u=urllib.parse.urlsplit(a['Matterhyperlink'])
+              u=urllib.parse.urlsplit(a['Matterhyperlink'].strip().strip('#'))
               assert u.scheme in ('https','http') and u.hostname in ('www.ftc.gov','ftc.gov'),u.hostname
               assert re.fullmatch(r'[A-Za-z0-9 /-]{1,80}',a['MatterNumber'])
               # Only official matter IDs and case page paths; no names or raw case text.
