@@ -1,0 +1,65 @@
+name: Rolling Form 13F holdings aggregation
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/ownership.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: rolling-form13f
+  cancel-in-progress: false
+jobs:
+  filings:
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    name: Dated holdings ${{ matrix.year }}
+    strategy:
+      max-parallel: 5
+      fail-fast: false
+      matrix:
+        include:
+          - {year: 2020, predecessor: ''}
+          - {year: 2021, predecessor: ''}
+          - {year: 2022, predecessor: ''}
+          - {year: 2023, predecessor: 'jobs/154114762385'}
+          - {year: 2024, predecessor: 'runs/49998630168'}
+          - {year: 2025, predecessor: ''}
+          - {year: 2026, predecessor: ''}
+    steps:
+      - name: Pick up a slot from the prior queue
+        if: matrix.predecessor != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREDECESSOR: ${{ matrix.predecessor }}
+        run: |
+          set -euo pipefail
+          until [[ "$(gh api "repos/$GITHUB_REPOSITORY/actions/$PREDECESSOR" --jq .status)" == completed ]]; do sleep 12; done
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - run: pip install duckdb==1.4.4 pyarrow==23.0.1
+      - name: Run official dated holdings and validate
+        env:
+          YEAR: ${{ matrix.year }}
+          SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT || 'Historical Data Research OpenAI Dot support@openai.com' }}
+        run: |
+          set -euo pipefail
+          rc=0
+          python ownership_batch.py "$YEAR" --out "out/$YEAR" || rc=$?
+          if [[ -d "out/$YEAR" ]] && find "out/$YEAR" -maxdepth 1 -name '*.parquet' -print -quit | grep -q .; then
+            tar -C "out/$YEAR" -czf - . | openssl cms -encrypt -binary -aes-256-gcm -outform DER recipient.crt > payload.cms
+          fi
+          exit "$rc"
+      - name: Retain dated holdings as an encrypted artifact
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: form13f-${{ matrix.year }}
+          path: |
+            payload.cms
+            out/**/*.json
+          if-no-files-found: warn
+          retention-days: 1
