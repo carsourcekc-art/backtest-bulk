@@ -6,7 +6,7 @@ import pyarrow as pa,pyarrow.parquet as pq
 from bulk import SEC,Links,get
 INDEX=SEC+'fails-deliver-data'
 START,END=dt.date(2020,5,20),dt.date(2026,5,19)
-N=re.compile(r'cnsfails(20[0-9]{2})(0[1-9]|1[0-2])([ab])\.zip',re.I)
+N=re.compile(r'cnsfails(20[0-9]{2})(0[1-9]|1[0-2])([ab])(?:_[0-9]+)?\.zip',re.I)
 SYMBOL=re.compile(r'[A-Z0-9][A-Z0-9 ._/-]{0,15}\Z')
 CUSIP=re.compile(r'[0-9A-Z*@#]{9}\Z')
 from decimal import Decimal,InvalidOperation
@@ -21,7 +21,7 @@ def build(year,out,sources=None):
         b=dt.date(year,m,15) if half=='a' else (dt.date(year+1,1,1) if m==12 else dt.date(year,m+1,1))-dt.timedelta(days=1)
         if a<=hi and b>=lo:plans[(f'{year}{m:02d}{half}')]=(a,b)
     if sources:
-      links={x.name[8:-4].lower():x for x in sources}
+      links={''.join(N.fullmatch(x.name).groups()).lower():x for x in sources}
     else:
       p=Links();p.feed(get(INDEX).decode()); links={}
       for u in p.urls:
@@ -45,8 +45,15 @@ def build(year,out,sources=None):
         st=dict(archive_period=period,sha256=sha,rows=0,outside_window=0,invalid=0,duplicates=0,conflicting=0,accepted=0)
         values={}; conflict=set()
         with zipfile.ZipFile(p) as z:
-          names=[n for n in z.namelist() if n.lower().endswith('.txt')]
-          if len(names)!=1:raise ValueError('Unexpected SEC archive shape')
+          names=[]
+          for entry in z.infolist():
+            if entry.is_dir():continue
+            if not re.fullmatch(r'cnsfails[0-9]{6}[ab](?:_[0-9]+)?(?:\.(?:txt|csv))?',Path(entry.filename).name,re.I):continue
+            with z.open(entry) as probe:
+              first=probe.readline(512).decode('utf-8-sig').strip()
+              if first.upper().replace(' ','').startswith('SETTLEMENTDATE|CUSIP|SYMBOL|'):
+                names.append(entry.filename)
+          if len(names)!=1:raise ValueError(f'Unexpected SEC archive data member for {period}')
           with z.open(names[0]) as f:
             hdr=next(f).decode('utf-8-sig').strip().split('|')
             if [x.strip().upper() for x in hdr]!=['SETTLEMENT DATE','CUSIP','SYMBOL','QUANTITY (FAILS)','DESCRIPTION','PRICE']:
