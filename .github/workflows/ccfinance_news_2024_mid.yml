@@ -1,0 +1,79 @@
+name: CCFinance May to August 2024 news archive continuation
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/ccfinance_news_2024_mid.yml
+permissions:
+  contents: read
+jobs:
+  news:
+    runs-on: ubuntu-latest
+    timeout-minutes: 28
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        month: ["2024-05","2024-06","2024-07","2024-08"]
+    steps:
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Project pinned article metadata and high confidence issuer links
+        env:
+          MONTH: ${{ matrix.month }}
+        run: |
+          python -m pip install --disable-pip-version-check 'pyarrow==18.1.0' 'fsspec[http]==2025.3.0'
+          python - <<'PY'
+          import csv, gzip, hashlib, io, json, os, pathlib, re, urllib.parse, urllib.request
+          import fsspec
+          import pyarrow.parquet as pq
+          MONTH=os.environ["MONTH"]
+          REV="7ed6654894531e49c24254abbfd0a1916448a402"
+          BASE="https://huggingface.co/datasets/marcusinthesky/CCFinance/resolve/"+REV+"/data/"
+          COLS=["id","host","published","captured","date_status","usable","canonical","article_form","page_url","issuer_links"]
+          out=pathlib.Path("out");out.mkdir()
+          ranked={};seen=set();proof=[]
+          tree="https://huggingface.co/api/datasets/marcusinthesky/CCFinance/tree/"+REV+"/data?limit=1000"
+          with urllib.request.urlopen(tree,timeout=30) as raw:
+              manifest=json.load(raw)
+          names=sorted(x["path"].split("/")[-1] for x in manifest if x["type"]=="file" and re.fullmatch(fr"data/{MONTH}-part-[0-9]{{6}}-[0-9]{{3}}\.parquet",x["path"]))
+          assert 1<=len(names)<=6 and len(names)==len(set(names))
+          for name in names:
+              pieces=0; accepted=0
+              with fsspec.open(BASE+name,"rb",block_size=2**20,cache_type="readahead").open() as remote:
+                  f=pq.ParquetFile(remote)
+                  total=f.metadata.num_rows
+                  for batch in f.iter_batches(columns=COLS,batch_size=16384):
+                      for row in batch.to_pylist():
+                          pieces+=1
+                          pub,cap=row["published"],row["captured"]
+                          if not (row["usable"] and row["canonical"] and row["date_status"]=="consistent" and pub and cap and str(pub)>="2024-05-01"):continue
+                          if pub>cap.date() or str(cap.date())[:7]!=MONTH:continue
+                          url=urllib.parse.urlsplit(row["page_url"] or "")
+                          if url.scheme not in ("https","http") or not url.hostname or url.username or not url.path or len(url.path)>500:continue
+                          safe=urllib.parse.urlunsplit(("https",url.hostname.lower(),url.path,"",""))
+                          for match in row["issuer_links"] or []:
+                              cik=match.get("cik");ticker=(match.get("ticker") or "").strip().upper()
+                              if not (cik and re.fullmatch(r"[A-Z0-9.\-]{1,14}",ticker) and (match.get("link_score") or 0)>=.95 and (match.get("relevance_substantive") or 0)>=.6 and (match.get("n_mentions") or 0)>=2 and not match.get("self_publisher")):continue
+                              if str(match.get("day"))!=str(pub):continue
+                              accepted+=1
+                              k=(str(cik),safe)
+                              v=(str(cik),ticker,str(pub),cap.isoformat(),safe,row["id"],float(match["link_score"]),float(match["relevance_substantive"]),int(match["n_mentions"]),row["article_form"] or "",name)
+                              if k not in ranked or (v[3],-v[7],v[5])<(ranked[k][3],-ranked[k][7],ranked[k][5]):ranked[k]=v
+                  assert pieces==total
+              proof.append({"source":BASE+name,"rows_scanned":pieces,"qualifying_links_before_dedupe":accepted})
+          p=out/"news_url_candidates.csv.gz"
+          with p.open("wb") as f, gzip.GzipFile(fileobj=f,mode="wb",mtime=0) as g, io.TextIOWrapper(g,encoding="utf-8",newline="") as s:
+              w=csv.writer(s)
+              w.writerow(["cik","source_ticker","published_date","capture_timestamp_utc","article_url","source_capture_id","link_score","relevance_substantive","source_mentions","source_article_form","shard"])
+              w.writerows(sorted(ranked.values()))
+          r={"status":"PASS","source":"https://huggingface.co/datasets/marcusinthesky/CCFinance","creator":"marcusinthesky / CCFinance dataset authors","license":"ODC-BY","revision":REV,"capture_month":MONTH,"candidates_distinct_cik_url":len(ranked),"archive_sha256":hashlib.sha256(p.read_bytes()).hexdigest(),"source_shards":proof,"scope":"Published metadata only, no titles/bodies/embeddings or queries. Classifier/link evidence only; not verified historical stock dates."}
+          (out/"receipt.json").write_text(json.dumps(r,indent=2));print(r)
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ccfinance-news-${{ matrix.month }}
+          path: out/
+          if-no-files-found: error
+          retention-days: 2
