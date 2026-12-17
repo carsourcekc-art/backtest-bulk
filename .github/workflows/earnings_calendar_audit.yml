@@ -13,7 +13,9 @@ jobs:
     steps:
       - name: Verify data pins and characterize historical date coverage
         run: |
-          python -m pip install --disable-pip-version-check pyarrow==19.0.1
+          python3.12 -m venv /tmp/eps-audit-venv
+          . /tmp/eps-audit-venv/bin/activate
+          python -m pip install --only-binary=:all: --disable-pip-version-check pyarrow==19.0.1
           curl -fsSL --max-time 48 'https://huggingface.co/datasets/defeatbeta/yahoo-finance-data/resolve/535f3d5604ea6774ecf894cfdc0097251f53df92/data/US/stock_earning_calendar.parquet' -o db.parquet
           curl -fsSL --max-time 48 'https://huggingface.co/datasets/speb/financial-data/resolve/613d9c1aebae601422aaa6a833cd1c3e7b304131/raw/stock_earning_calendar.parquet' -o sp.parquet
           echo '740311eae60c3927add6d4151cd43782cfb915a963f87b04e363594788f8adae  db.parquet' | sha256sum -c -
