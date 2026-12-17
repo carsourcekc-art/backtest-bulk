@@ -38,9 +38,11 @@ jobs:
           out=pathlib.Path('out');out.mkdir()
           def date(x):
               s=str(x or '').strip()
-              if not re.fullmatch(r'[0-9]{8}',s):return ''
-              try:return dt.datetime.strptime(s,"%Y%m%d").date().isoformat()
-              except ValueError:return ''
+              try:
+                  if re.fullmatch(r'[0-9]{8}',s):return dt.datetime.strptime(s,"%Y%m%d").date().isoformat()
+                  if re.fullmatch(r'[0-9]{4}-[0-9]{2}-[0-9]{2}',s):return dt.date.fromisoformat(s).isoformat()
+              except ValueError:pass
+              return ''
           ev=set()
           original=0; names=0
           for r in rows:
