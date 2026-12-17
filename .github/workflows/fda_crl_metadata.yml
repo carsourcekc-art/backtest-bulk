@@ -1,0 +1,61 @@
+name: FDA complete response letter metadata
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/fda_crl_metadata.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: public-fda-crl-metadata
+  cancel-in-progress: false
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - name: Extract public company and application metadata only
+        run: |
+          mkdir out
+          python3 - <<'PY'
+          import csv,hashlib,io,json,pathlib,re,urllib.parse,urllib.request,zipfile
+          manifest=json.load(urllib.request.urlopen('https://api.fda.gov/download.json',timeout=25))['results']['transparency']['crl']
+          out=pathlib.Path('out')
+          fields=['organization','application_number','signed_date','letter_type','source_document','historical_public_date']
+          observed=set()
+          audit=[]
+          with (out/'fda_crl_research_metadata.csv').open('w',newline='') as f:
+              w=csv.DictWriter(f,fieldnames=fields);w.writeheader()
+              for item in manifest['partitions']:
+                  url=item['file']
+                  path=urllib.parse.urlsplit(url)
+                  assert path.scheme=='https' and path.hostname=='download.open.fda.gov' and re.fullmatch(r'/transparency/crl/[a-z0-9.-]+\.json\.zip',path.path)
+                  raw=urllib.request.urlopen(url,timeout=45).read(50_000_001)
+                  assert len(raw)<50_000_000
+                  with zipfile.ZipFile(io.BytesIO(raw)) as z:
+                      mem=z.infolist()
+                      assert len(mem)==1 and mem[0].file_size<75_000_000
+                      rows=json.loads(z.read(mem[0]))['results']
+                  assert len(rows)==int(item['records'])
+                  eligible=0
+                  for x in rows:
+                      name=x.get('company_name','')
+                      doc=x.get('file_name','')
+                      if not isinstance(name,str) or not name or not re.search(r'\b(?:inc|corp(?:oration)?|llc|ltd|limited|gmbh|plc|pharmaceuticals|biopharma|therapeutics|laboratories)\b',name,re.I): continue
+                      if not re.fullmatch(r'[A-Za-z0-9._-]+\.pdf',doc,re.I): continue
+                      apps=sorted({y for y in (x.get('application_number') or []) if isinstance(y,str) and re.fullmatch(r'(?:NDA|BLA|ANDA) +[0-9]{5,7}',y)})
+                      if not apps: continue
+                      key=doc.casefold()
+                      if key in observed: continue
+                      observed.add(key)
+                      eligible+=1
+                      w.writerow(dict(organization=name.strip(),application_number='|'.join(apps),signed_date=x.get('letter_date',''),letter_type=x.get('letter_type',''),source_document=doc,historical_public_date=''))
+                  audit.append(dict(sha256=hashlib.sha256(raw).hexdigest(),source=url,rows=len(rows),eligible=eligible))
+          assert len(observed)>0
+          (out/'receipt.json').write_text(json.dumps(dict(export_date=manifest['export_date'],audit=audit,eligible_distinct_documents=len(observed),limitation='Retrospective archive. Signed date is not public announcement date. No raw letter content, representatives, addresses, or hindsight approval labels included.'),indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fda-complete-response-research-metadata
+          path: out/
+          retention-days: 3
