@@ -1,0 +1,69 @@
+name: FDA original device approval publication metadata
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/fda_original_pma_metadata.yml
+permissions:
+  contents: read
+jobs:
+  archive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 14
+    steps:
+      - name: Verify the complete official PMA archive and project approval dates
+        run: |
+          python - <<'PY'
+          import csv,datetime as dt,hashlib,io,json,pathlib,re,urllib.request,zipfile
+          H=lambda b:hashlib.sha256(b).hexdigest()
+          def fetch(u,n):
+              with urllib.request.urlopen(urllib.request.Request(u,headers={'User-Agent':'Historical Public Regulatory Data Research OpenAI Dot support@openai.com'}),timeout=75) as f:
+                  assert f.geturl()==u
+                  out=f.read(n+1)
+              assert len(out)<=n
+              return out
+          manifest="https://api.fda.gov/download.json"
+          index=fetch(manifest,8000000)
+          p=json.loads(index)["results"]["device"]["pma"]["partitions"]
+          assert len(p)==1
+          source=p[0]["file"]
+          assert source=="https://download.open.fda.gov/device/pma/device-pma-0001-of-0001.json.zip"
+          raw=fetch(source,40000000)
+          with zipfile.ZipFile(io.BytesIO(raw)) as z:
+              members=[x for x in z.infolist() if x.filename.endswith('.json')]
+              assert len(members)==1 and members[0].file_size<200000000
+              with z.open(members[0]) as f: obj=json.load(f)
+          rows=obj["results"]
+          assert len(rows)==int(p[0]["records"])
+          out=pathlib.Path('out');out.mkdir()
+          def date(x):
+              s=str(x or '').strip()
+              if not re.fullmatch(r'[0-9]{8}',s):return ''
+              try:return dt.datetime.strptime(s,"%Y%m%d").date().isoformat()
+              except ValueError:return ''
+          ev=set()
+          original=0; names=0
+          for r in rows:
+              if str(r.get("decision_code","")).strip()!="APPR" or str(r.get("supplement_number") or "").strip():continue
+              pid=str(r.get("pma_number","")).strip().upper()
+              d=date(r.get("decision_date"))
+              if not re.fullmatch(r'P[0-9]{6}',pid) or not "2020-05-20"<=d<="2026-05-19":continue
+              original+=1
+              name=' '.join(re.findall(r'[A-Z0-9]+',str(r.get("applicant") or "").upper()))
+              if not re.search(r'\b(?:INC|INCORPORATED|CORP|CORPORATION|COMPANY|CO|LLC|LLP|LTD|LIMITED|PLC|GMBH|AG|HOLDINGS|SAS|BV)\b',name):continue
+              names+=1
+              n=date(r.get("fed_reg_notice_date"))
+              if n and n<d:n=''
+              ev.add((pid,H(name.encode()),d,n))
+          assert original>0 and ev
+          o=out/'original_pma_corporate_publication_candidates.csv'
+          with o.open('w',newline='') as f:
+              k=csv.writer(f);k.writerow(['pma_application_id','normalized_corporate_applicant_sha256','fda_decision_date','federal_register_notice_date_candidate']);k.writerows(sorted(ev))
+          rep={'source_manifest':manifest,'manifest_sha256':H(index),'source_zip':source,'source_zip_sha256':H(raw),'total_raw_records':len(rows),'in_range_original_approvals':original,'eligible_corporate_rows_before_dedupe':names,'distinct_corporate_metadata':len(ev),'distinct_with_notice_date_candidate':sum(bool(x[3]) for x in ev),'sha256':H(o.read_bytes()),'scope':'Initial PMA approval metadata only. Decision date is not evidence of public availability. Federal Register date must be corroborated against the actual historical notice; no technical fields, device names, clinical outcomes, applicant addresses, or dossiers retained.'}
+          (out/'receipt.json').write_text(json.dumps(rep,indent=2))
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: fda-original-pma-metadata
+          path: out/
+          retention-days: 2
