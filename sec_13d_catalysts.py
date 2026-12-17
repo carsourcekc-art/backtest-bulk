@@ -37,7 +37,7 @@ def one(body, acc, form, filed):
     ty=re.search(r"(?m)^\s*CONFORMED SUBMISSION TYPE:\s*([^\n]+)",s)
     when=re.search(r"(?m)^\s*FILED AS OF DATE:\s*(\d{8})\s*$",s)
     ts=re.search(r"(?m)^\s*(?:<ACCEPTANCE-DATETIME>|ACCEPTANCE-DATETIME:\s*)(\d{14})",s)
-    who=re.findall(r"(?ms)^[ \t]*SUBJECT COMPANY:[ \t]*\n(.*?)(?=^[ \t]*(?:FILED BY|REPORTING OWNER|ISSUER|SUBJECT COMPANY):|$)",s)
+    who=re.findall(r"(?ms)^[ \t]*SUBJECT COMPANY:[ \t]*\n(.*?)(?=^[ \t]*(?:FILED BY|REPORTING OWNER|ISSUER|SUBJECT COMPANY):|\Z)",s)
     ciks=set(re.findall(r"(?m)^[ \t]*CENTRAL INDEX KEY:[ \t]*(\d{1,10})[ \t]*$", "\n".join(who)))
     if not found or found.group(1)!=acc or not ty or FORMS.get(ty.group(1).strip())!=form or not when or not ts or len(ciks)!=1: return None
     fd=datetime.strptime(when.group(1),"%Y%m%d").date().isoformat()
