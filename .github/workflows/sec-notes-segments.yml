@@ -1,4 +1,4 @@
-name: SEC Notes dated dimensional facts
+name: SEC Notes dimensional facts precision recovery
 on:
   workflow_dispatch:
   push:
@@ -42,7 +42,7 @@ jobs:
       - name: Save checked public SEC facts and manifest only
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: sec-notes-segments-${{ matrix.year }}
+          name: sec-notes-segments-v2-${{ matrix.year }}
           path: |
             ${{ runner.temp }}/sec-notes-segments/SEC_Notes_Segments_*.parquet
             ${{ runner.temp }}/sec-notes-segments/manifest.json
