@@ -95,4 +95,24 @@ if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('src',type=Path);p.add_argument('out',type=Path);p.add_argument('year',type=int,choices=range(2020,2027))
     a=p.parse_args()
     try: print(json.dumps(export(a.src,a.out,a.year)))
-    except Exception: raise SystemExit('Public export rejected. No upload permitted.')
+    except Exception as e:
+        reasons={
+          'Expected nonempty inputs and nonexistent output directory':'path_guard',
+          'Missing bounded worker receipt':'missing_worker_receipt',
+          'Unexpected production lineage':'production_lineage',
+          'Unexpected archive origin':'official_origin',
+          'Duplicate archive provenance':'duplicate_origin',
+          'Unexpected archive counts':'archive_counts',
+          'Incomplete worker archive provenance':'archive_plan',
+          'Worker file list conflict':'file_list',
+          'Worker file checksum mismatch':'file_checksum',
+          'Unapproved column or type':'schema_allowlist',
+          'export row count mismatch':'export_count',
+        }
+        message=str(e)
+        reason=reasons.get(message,'internal_error')
+        if message.startswith('Unexpected source directory entry'):reason='unexpected_file'
+        bounded=re.fullmatch(r'Public gate validation failed: \(([0-9]+), ([0-9]+), ([0-9]+), ([0-9]+)\)',message)
+        if bounded:reason='numeric_guard_counts:'+','.join(bounded.groups())
+        raise SystemExit(f'Public export rejected [{reason}]. No upload permitted.')
+
