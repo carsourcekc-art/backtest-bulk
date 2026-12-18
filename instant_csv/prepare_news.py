@@ -5,7 +5,7 @@ python prepare_news.py feed_manifest.json events_directory
 Manifest JSON: {"feeds":[{"paths":"some/*.parquet", "ticker":"ticker",
 "date":"published_date", "first":"first_screen_date", "title":"headline",
 "url":"url","source":"source","label":"Archive name"}],
-"snapshots":["daily/*.parquet"], "min_date":"YYYY-MM-DD","max_date":"YYYY-MM-DD"}
+"snapshots":["old_daily/*.parquet",{"paths":"current_daily/*.parquet","all_stems":true}], "min_date":"YYYY-MM-DD","max_date":"YYYY-MM-DD"}
 Omit first only if explicit publication date is available. The next day is a
 conservative earliest eligibility floor and only actual signal sessions are used.
 If processing daily snapshots, first availability is at least the snapshot day.
@@ -50,10 +50,12 @@ def main():
     for f in m['feeds']:
         r=c.read_parquet(f['paths'],union_by_name=True)
         insert(r,f['ticker'],f['date'],f.get('first'),f['title'],f.get('url'),f.get('source'),f['label'])
-    for path in m.get('snapshots',[]):
+    for entry in m.get('snapshots',[]):
+        path=entry if isinstance(entry,str) else entry['paths']
+        use_all=isinstance(entry,dict) and entry.get('all_stems',False)
         r=c.read_parquet(path,union_by_name=True)
         for stem,end,label in [('latest_news','', 'Saved original news'),('baseline_latest_news','', 'Saved baseline news'),('pre_tickertick_latest_news','', 'Saved earlier news'),('defeatbeta_latest_news','', 'Saved DefeatBeta news'),('tickertick_new_latest','', 'TickerTick snapshot'),('fenrix_new_latest','', 'Fenrix snapshot'),('alphadojo_new_latest','', 'AlphaDojo snapshot')]:
-            if 'smallparts' not in path and stem!='latest_news':continue
+            if not use_all and stem!='latest_news':continue
             insert(r,'ticker',stem+'_date','trade_date',stem+'_title',stem+'_url',stem+'_source',label)
     print('COMPLETE',counter,total,flush=True)
 if __name__=='__main__':main()
