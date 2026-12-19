@@ -15,7 +15,7 @@ def sha(p):
 
 def main():
  p=argparse.ArgumentParser(description=__doc__)
- p.add_argument('--month',required=True);p.add_argument('--index',type=Path,required=True)
+ p.add_argument('--caps',type=Path);p.add_argument('--month',required=True);p.add_argument('--index',type=Path,required=True)
  p.add_argument('--parts',type=Path,required=True);p.add_argument('--events',type=Path);p.add_argument('--structured',type=Path);p.add_argument('--out',type=Path,required=True);p.add_argument('--sample',action='store_true');a=p.parse_args()
  first=dt.date.fromisoformat(a.month+'-01'); prev=(first-dt.timedelta(days=1)).strftime('%Y_%m')
  assert re.fullmatch(r'\d{4}-\d{2}',a.month)
@@ -61,6 +61,16 @@ def main():
  SELECT *,coalesce(verified,estimate,recent_estimate) cap,
  CASE WHEN verified IS NOT NULL THEN 'verified' WHEN estimate IS NOT NULL THEN 'historical_estimate' WHEN recent_estimate IS NOT NULL THEN 'recent_cap_price_ratio_estimate' ELSE 'unresolved' END quality
  FROM joined""")
+ if a.caps:
+  c.read_parquet(str(a.caps)).create_view('expanded_cap')
+  expected=sum(x['rows'] for x in wanted)
+  assert c.execute("""SELECT count(*), count(DISTINCT (e.ticker,e.trade_date)),count(*) FILTER (WHERE c.verified IS NOT NULL AND (e.cap IS DISTINCT FROM c.verified OR e.quality<>'verified'))
+    FROM caps c JOIN expanded_cap e ON e.ticker=c.ticker AND e.trade_date=c.d""").fetchone()==(expected,expected,0)
+  assert c.execute("SELECT count(*) FROM expanded_cap").fetchone()[0]==expected
+  c.execute("""CREATE TEMP TABLE cap_revised AS SELECT c.ticker,c.d,c.original_cap,e.cap,e.quality
+    FROM caps c JOIN expanded_cap e ON e.ticker=c.ticker AND e.trade_date=c.d""")
+  c.execute("DROP TABLE caps")
+  c.execute("ALTER TABLE cap_revised RENAME TO caps")
  dategate=lambda col:day(col)+' < trade_date'
  quarterly=dategate('syncster_quarter_filed')+' AND '+dategate('syncster_quarter_period_end')
  alpha=dategate('alphadojo_quarter_public_on')+' AND '+dategate('alphadojo_quarter_report_period_end')+f" AND upper({raw('alphadojo_quarter_currency')}) IN ('USD','US DOLLAR','US DOLLARS')"
@@ -69,9 +79,9 @@ def main():
   direct('ticker'),direct('trade_date'),
   track('company',f"CASE WHEN {dategate('accepted_at')} THEN {raw('sec_registrant_name')} END",['accepted_at','sec_registrant_name'],'Issuer name released before session; otherwise blank'),
   direct('exchange'), direct('sector'),direct('industry'),
-  track('market_cap','cp.cap',strict+['best_market_cap','best_market_cap_uses_later_data','best_market_cap_timing','close','price_basis','isin'],'Verified historical cap; explicitly causal existing estimates; finally prior verified cap scaled by same-basis close within 14 days for same ISIN'),
+  track('market_cap','cp.cap',strict+['best_market_cap','best_market_cap_uses_later_data','best_market_cap_timing','close','price_basis','isin'],('Verified first; otherwise existing estimates or continuous ticker episode interpolation and nearest anchors, which can use later evidence' if a.caps else 'Verified historical cap; explicitly causal existing estimates; finally prior verified cap scaled by same-basis close within 14 days for same ISIN')),
   track('market_cap_category',"CASE WHEN cp.cap IS NULL THEN 'Unresolved' WHEN cp.cap<50000000 THEN 'Nano' WHEN cp.cap<300000000 THEN 'Micro' WHEN cp.cap<2000000000 THEN 'Small' WHEN cp.cap<10000000000 THEN 'Mid' WHEN cp.cap<200000000000 THEN 'Large' ELSE 'Mega' END",strict,'USD bands. Unresolved saved separately, never forced into a group'),
-  track('market_cap_quality','cp.quality',strict,'Verified, prior estimate, or unresolved'),
+  track('market_cap_quality','cp.quality',strict,('Verified, dated estimate, timing unverified, interpolation with later evidence, earlier or later anchor, issuer size estimate, or unresolved' if a.caps else 'Verified, prior estimate, or unresolved')),
   track('shares_outstanding',f"CASE WHEN {quarterly} THEN {raw('syncster_quarter_shares_outstanding')} END",['syncster_quarter_shares_outstanding','syncster_quarter_filed'],'Reported point in time shares, not weighted average shares'),
   track('float_shares', 'NULL',[], 'No equivalent float source with verified historical availability; not inferred from shares')
  ]
