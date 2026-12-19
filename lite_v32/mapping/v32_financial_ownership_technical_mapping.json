@@ -1,0 +1,1004 @@
+{
+  "schema_basis": "Physical V32 May 2020 and January 2024 plus separately audited Instant CSV header; verify columns for each partition dynamically. Union count and row semantics are not implied by these samples.",
+  "caps_usd": {
+    "nano": [
+      0,
+      50000000
+    ],
+    "micro": [
+      50000000,
+      300000000
+    ],
+    "small": [
+      300000000,
+      2000000000
+    ],
+    "mid": [
+      2000000000,
+      10000000000
+    ],
+    "large": [
+      10000000000,
+      200000000000
+    ],
+    "mega": [
+      200000000000,
+      null
+    ]
+  },
+  "caps_policy": "Lower bound inclusive except zero; upper exclusive; null, nonfinite, negative and zero Unclassified. Historical builder source merge_work/source_queue/cap_gap.py and coverage.py.",
+  "candidate_mapping": [
+    {
+      "output": "stock_date_identity",
+      "candidates": [
+        {
+          "column": "trade_date",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "ticker",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "cik",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "sec_cik",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "isin",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "quote_type",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        }
+      ],
+      "point_in_time": "identity",
+      "rule": "Keep the original stock/date key. Issuer CIK is not share-class identity. Do not splice ticker histories without dated identifier. Do not use final delisted status as a feature."
+    },
+    {
+      "output": "price_and_technical",
+      "candidates": [
+        {
+          "column": "open",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "high",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "low",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "close",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "volume",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "price_basis",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "dollar_volume",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "relative_volume",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "avg_volume_prior_20",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "avg_dollar_volume_prior_20",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "sma_20",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "sma_50",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "sma_200",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "rsi_14_wilder",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "atr_14_wilder",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "atr_pct",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "return_1d",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "return_5d",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "return_21d",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "overnight_gap_pct",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "volatility_20",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        }
+      ],
+      "point_in_time": "conditional",
+      "rule": "OHLC and full-day fields permitted at regular session close and later only. Technicals need trailing same-security price history and verified split basis. Simple RSI/ATR are not Wilder variants. Relative volume should divide by prior-only average; distinguish rolling averages. Return direction must be confirmed against prior closes."
+    },
+    {
+      "output": "strict_market_cap_usd",
+      "candidates": [
+        {
+          "column": "strict_market_cap",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "strict_market_cap_with_defeatbeta",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "strict_market_cap_with_syncster",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "market_cap",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "market_cap_source",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "market_cap_is_estimated",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "market_cap_anchor_date",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "market_cap_uses_later_data",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "market_cap_confidence",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "price_basis",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "cap_source_close",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "cap_close_difference",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "shares",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "shares_as_of",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "market_cap_reference_timing",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "market_cap_sec_accepted_et",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "market_cap_sec_accession",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        }
+      ],
+      "point_in_time": "conditional",
+      "rule": "Accept existing strict source only when positive and policy actually verified; no later data and both price and share evidence as-of. Shares \u00d7 same-basis close is a labeled estimate, not vendor reported cap. Preserve provenance/verified status; if competing admissible caps classify into different bands flag uncertainty."
+    },
+    {
+      "output": "market_cap_evidence",
+      "candidates": [
+        {
+          "column": "best_market_cap",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "best_market_cap_is_estimated",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "best_market_cap_uses_later_data",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "best_market_cap_timing",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "shares_outstanding_with_defeatbeta",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "defeatbeta_shares_anchor_date",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "defeatbeta_shares_date_uncertain",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "defeatbeta_shares_uses_later_anchor",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "defeatbeta_cap_anchor_date",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "defeatbeta_cap_is_estimated",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "defeatbeta_cap_date_uncertain",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "defeatbeta_cap_uses_later_anchor",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "defeatbeta_cap_method",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "defeatbeta_sec_corroborated_shares",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "syncster_cap_selected",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "syncster_cap_source_close",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "syncster_cap_source_shares",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "syncster_cap_shares_as_of",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "syncster_cap_price_basis",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "syncster_cap_sec_shares_agree",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "syncster_cap_is_estimated",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "syncster_cap_date_uncertain",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "syncster_cap_retrospective",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "syncster_cap_uses_later_shares_anchor",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "syncster_cap_point_in_time_eligible",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        }
+      ],
+      "point_in_time": "conditional",
+      "rule": "Best/reconstructed fields are not strict by default. Require explicit eligibility and known nonfuture anchors; never switch basis across split and never use missing flags as approval."
+    },
+    {
+      "output": "quarter_financials",
+      "candidates": [
+        {
+          "column": "sec_revenue",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "sec_net_income",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "sec_eps_diluted",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "sec_cash",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "sec_cash_and_equivalents",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "sec_long_term_debt",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "sec_current_long_term_debt",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "sec_noncurrent_long_term_debt",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "sec_period_end",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "sec_accepted_et",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "sec_accession",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "sec_facts_accepted_at",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "sec_facts_accession",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "period_end",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "disclosed_on",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "reported_revenue",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "reported_net_income",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "reported_cash",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "reported_current_assets",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "reported_current_liabilities",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "reported_total_borrowings",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "accepted_at",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "filing_date",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "syncster_quarter_period_end",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "syncster_quarter_revenue",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "syncster_quarter_operating_income",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "syncster_quarter_net_income",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "syncster_quarter_eps_diluted",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "syncster_quarter_cash",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "syncster_quarter_long_term_debt",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        }
+      ],
+      "point_in_time": "conditional",
+      "rule": "Positive evidence of SEC acceptance and same accession/period required for each concept. Income facts require standalone quarter (not YTD, annual or TTM); use the vetted Instant computation if available. Point-in-time balances need report date <= signal date; timestamp at/before cutoff, date-only next eligible market session. Unmatched vendor, unsourced or unconfirmed duration stay off strict view."
+    },
+    {
+      "output": "financial_health",
+      "candidates": [
+        {
+          "column": "operating_cash_flow_quarter",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "operating_cash_flow_quarter_method",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "operating_cash_flow_prior_accession",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "operating_cash_flow_prior_accepted_at",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "capital_expenditures_quarter",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "capital_expenditures_quarter_method",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "capital_expenditures_prior_accession",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "capital_expenditures_prior_accepted_at",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "cash_burn_last_quarter",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "cash_runway_months_estimated",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "free_cash_flow_quarter",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "current_ratio",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "working_capital",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "net_debt_using_reported_total_borrowings",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "total_borrowings_to_cash_ratio",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        }
+      ],
+      "point_in_time": "conditional",
+      "rule": "Reuse verified standalone quarter OCF/capex. Cash burn when OCF<0; runway cash*3/burn if cash>=0. Current ratio only positive current liabilities. FCF=OCF-positive cash capex. Both provenance legs public by decision cutoff. Debt definition is reported borrowings only; no automatic alias to vendor total debt or long-term debt."
+    },
+    {
+      "output": "ownership_distinct",
+      "candidates": [
+        {
+          "column": "sec13f_reported_filer_ciks_partial",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "sec13f_reported_shares_partial",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "sec13f_reported_holding_value_usd_partial",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "sec13f_report_period",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "sec13f_latest_available_filing_date",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "nport_reported_fund_series",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "nport_reported_shares",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "nport_reported_value_usd_partial",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "nport_mean_reported_fund_weight_pct",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "nport_portfolio_report_date",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "nport_public_filing_date",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "sec_insider_purchases",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "sec_insider_sales",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "sec_insider_purchase_known_value",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "sec_insider_sale_known_value",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "sec_insider_filings",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        },
+        {
+          "column": "edgar_added_beneficial_ownership_forms_7d",
+          "verified_in": [
+            "2020_05",
+            "2024_01"
+          ]
+        }
+      ],
+      "point_in_time": "conditional",
+      "rule": "13F manager holdings and N-PORT fund holdings are overlapping partial populations; neither is institutional ownership percent; never sum. Use next eligible session after the public filing date if exact time absent. 4 purchases/sales are flows, not ownership. Daily aggregates with no first eligibility provenance default unavailable unless builder verifies source publication logic."
+    },
+    {
+      "output": "coverage_gaps",
+      "candidates": [],
+      "point_in_time": "withhold",
+      "rule": "Do not infer free float, insider percent, institutional percent, exact earnings surprise, forward guidance or delisting returns from adjacent columns. Keep in detailed archive and derive only with scope/exact denominator/as-of provenance."
+    }
+  ]
+}
