@@ -18,3 +18,4 @@ jobs:
           python-version: '3.12'
       - run: python -m pip install 'duckdb>=1.4,<3' 'pyarrow>=18,<27'
       - run: python lite_v32/fixture.py
+      - run: python lite_v32/test_expand_caps.py
