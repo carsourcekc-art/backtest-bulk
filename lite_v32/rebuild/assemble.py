@@ -32,6 +32,14 @@ def grouped(c,table,fields):
     return c.execute('SELECT market_cap_category,market_cap_quality,count(*),'+args+' FROM '+table+' GROUP BY 1,2 ORDER BY 1,2').fetchall()
 def build(month,baseline,pins,out,config):
     assert re.fullmatch(r'\d{4}_\d{2}',month)
+    gates=[]
+    for gate in config.get('month_gates',[]):
+        if month < gate['from_month']:continue
+        ready=Path(gate['path'])/(month+'.json')
+        until=time.monotonic()+int(gate.get('max_wait_seconds',600))
+        while not ready.is_file() and time.monotonic()<until:time.sleep(4)
+        if not ready.is_file():raise RuntimeError(f'{month}: prerequisite source reconciliation not yet frozen')
+        gates.append(gate.get('label',ready.parent.name))
     files=[baseline/f'{month}_{k}.csv' for k in GROUPS]
     for f in files:
         assert pins[f.name]['sha256']==sha(f), f'baseline checksum mismatch {f.name}'
@@ -96,7 +104,7 @@ def build(month,baseline,pins,out,config):
                 SELECT count(*) FROM (SELECT * FROM old_events EXCEPT SELECT * FROM new_events)""").fetchone()[0]==0,'prior events missing from replacement'
         before=grouped(c,'old',old)
         after=grouped(c,'result',cols)
-        receipt={'month':month,'rows':expected,'columns':types,'old_fields':old,'before':before,'after':after,'event_totals':event_totals,'overlays':[Path(x['path']).name if not x.get('label') else x['label'] for x in config['overlays']],'files':[]}
+        receipt={'month':month,'rows':expected,'columns':types,'old_fields':old,'before':before,'after':after,'event_totals':event_totals,'source_gates':gates,'overlays':[Path(x['path']).name if not x.get('label') else x['label'] for x in config['overlays']],'files':[]}
         for group,clause in zip(GROUPS,["IN ('Nano','Micro','Small','Mid')","IN ('Large','Mega')","='Unresolved'"]):
             prefix=out/f'{month}_{group}'
             parquet=prefix.with_suffix('.parquet'); cp=prefix.with_suffix('.csv')

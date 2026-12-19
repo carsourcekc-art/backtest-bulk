@@ -1,1 +1,2 @@
 duckdb>=1.4,<3
+pyarrow>=18,<28

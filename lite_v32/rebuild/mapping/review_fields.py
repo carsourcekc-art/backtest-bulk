@@ -137,14 +137,17 @@ def run(a):
   assert set(profs['All']['fields']).issubset(x['original_field'] for x in original)
  expected=sum(x['rows'] for x in pins.values())
  if a.require_full:assert set(profs['All']['fields'])=={x['original_field'] for x in original} and profs['All']['rows']==expected
- release={} if not a.release_lineage else {x['original_field']:x['lite_fields'] for x in read(a.release_lineage)}
+ release={} if not a.release_lineage else {x['original_field']:x for x in read(a.release_lineage)}
+ new={} if not a.new_coverage else {x['field']:x for x in read(a.new_coverage)}
  result=[]
  kw=[]
  for x in original:
   n=x['original_field'];assert n not in seen;seen.add(n)
   status,target,reason,proof=review(n,x['lite_fields'])
-  baseline=[(k,old[k]['coverage_pct']) for k in x['lite_fields'].split(';') if k in old]
-  actual=release.get(n,'')
+  baseline=[(k,old[k]['coverage_pct']) for k in map(str.strip,x['lite_fields'].split(';')) if k in old]
+  actual=release.get(n,{}).get('lite_fields','')
+  roles=release.get(n,{}).get('stage_modes','')
+  final_targets=[(z,new[z]) for z in map(str.strip,actual.split(';')) if z in new]
   if actual:
    disposition='Included in screening output or validated input lineage'
   elif baseline:
@@ -159,15 +162,15 @@ def run(a):
    disposition='No populated original observations in this scope'
   else:
    disposition='Not admitted: required historical or definition evidence was not demonstrated for a validated output'
-  if status=='Recoverable' and actual:status='Recovered in rebuild'
-  result.append(dict(original_field=n,original_type=';'.join(sorted(coltypes[n])),review_category=status,previous_lite_fields=x['lite_fields'],previous_lite_coverage_pct='; '.join(f'{k}: {v}' for k,v in baseline),candidate_lite_fields=target,new_lite_fields_confirmed=actual,final_disposition=disposition,individual_reason=reason,evidence_rule=proof,master_populated=profs['All']['fields'][n] if profiles else '',master_nonnull=profs['All']['nonnull'][n] if profiles else '',master_coverage_pct=round(100*profs['All']['fields'][n]/expected,8) if len(profiles)==len(pins) else '',master_missing=expected-profs['All']['fields'][n] if len(profiles)==len(pins) else '',physical_partitions_with_field=profs['All']['present'][n],profiled_stock_dates=profs['All']['rows'],physical_partitions_profiled=len(profiles),physical_partitions_expected=len(pins)))
+  if status=='Recoverable' and actual:status='Reviewed input or evidence'
+  result.append(dict(original_field=n,original_type=';'.join(sorted(coltypes[n])),review_category=status,previous_lite_fields=x['lite_fields'],previous_lite_coverage_pct='; '.join(f'{k}: {v}' for k,v in baseline),candidate_lite_fields=target,new_lite_fields_confirmed=actual,confirmed_roles=roles,rebuilt_target_coverage_pct='; '.join(f"{k}: {v['rebuilt_coverage_pct']}" for k,v in final_targets),target_missing_values_recovered='; '.join(f"{k}: {v['recovered']}" for k,v in final_targets),final_disposition=disposition,individual_reason=reason,evidence_rule=proof,master_populated=profs['All']['fields'][n] if profiles else '',master_nonnull=profs['All']['nonnull'][n] if profiles else '',master_coverage_pct=round(100*profs['All']['fields'][n]/expected,8) if len(profiles)==len(pins) else '',master_missing=expected-profs['All']['fields'][n] if len(profiles)==len(pins) else '',physical_partitions_with_field=profs['All']['present'][n],profiled_stock_dates=profs['All']['rows'],physical_partitions_profiled=len(profiles),physical_partitions_expected=len(pins)))
   for k,p in sorted(profs.items()):
    if not p['rows']:continue
    kw.append(dict(original_field=n,period=k,rows_profiled=p['rows'],physical_partitions_with_field=p['present'][n],nonnull=p['nonnull'][n],populated=p['fields'][n],missing=p['rows']-p['fields'][n],coverage_pct=round(100*p['fields'][n]/p['rows'],8),profile_scope='Complete' if len(profiles)==len(pins) else 'Partial'))
  assert len(result)==rows==949
  write(a.out/'Original_Field_Review.csv',list(result[0]),result)
  if kw:write(a.out/'Original_Field_Coverage_By_Year.csv',list(kw[0]),kw)
- (a.out/'Mapping_Validation.json').write_text(json.dumps({'reviewed':rows,'profiled_partitions':len(profiles),'expected_partitions':len(pins),'expected_stock_dates':expected,'profiled_stock_dates':profs['All']['rows'],'review_categories':Counter(x['review_category'] for x in result),'release_lineage_supplied':bool(a.release_lineage)},indent=2)+'\n')
+ (a.out/'Mapping_Validation.json').write_text(json.dumps({'reviewed':rows,'profiled_partitions':len(profiles),'expected_partitions':len(pins),'expected_stock_dates':expected,'profiled_stock_dates':profs['All']['rows'],'review_categories':Counter(x['review_category'] for x in result),'release_lineage_supplied':bool(a.release_lineage),'new_coverage_supplied':bool(a.new_coverage)},indent=2)+'\n')
 if __name__=='__main__':
- p=argparse.ArgumentParser();p.add_argument('--mapping',required=True,type=Path);p.add_argument('--old-coverage',required=True,type=Path);p.add_argument('--index',required=True,type=Path);p.add_argument('--profiles',required=True,type=Path);p.add_argument('--out',required=True,type=Path);p.add_argument('--release-lineage',type=Path);p.add_argument('--require-full',action='store_true');run(p.parse_args())
+ p=argparse.ArgumentParser();p.add_argument('--mapping',required=True,type=Path);p.add_argument('--old-coverage',required=True,type=Path);p.add_argument('--index',required=True,type=Path);p.add_argument('--profiles',required=True,type=Path);p.add_argument('--out',required=True,type=Path);p.add_argument('--release-lineage',type=Path);p.add_argument('--new-coverage',type=Path);p.add_argument('--require-full',action='store_true');run(p.parse_args())
 
