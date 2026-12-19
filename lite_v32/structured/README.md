@@ -1,0 +1,3 @@
+Run from workspace with PYTHONPATH=sec_work/modules, e.g.
+python lite_v32/structured/build.py /tmp/lite_v32/index.json /tmp/lite_v32/parts /tmp/lite_v32/structured
+Use structured.parquet as a separate event stream from news; eligible_on must not exceed trade_date. Do not let an exact-text or same-date news collision erase a structured observation. Categories acknowledge filings/notices, not outcome forecasts. Private audit includes nonqualifying observation counts and observation records, which must not be used as historical events. A PARTIAL receipt is not final. No source raw narrative, names, links or returns are included.
