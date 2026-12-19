@@ -40,15 +40,20 @@ def extract(path):
  with ZipFile(path) as z:
   submissions={r['adsh']:(int(r['cik']),iso(r['filed']),r['form'],r['name']) for r in data(z,'sub.txt') if r['form'] in FORMS and r['cik'].isdigit() and iso(r['filed'])}
   facts=set()
-  for r in data(z,'num.txt'):
-   tag=r['tag']; key=r['adsh']; date=iso(r['ddate'])
-   if key not in submissions or tag not in TAGS or r['uom'].lower()!='shares' or r['qtrs']!='0' or not date or r.get('coreg') or r.get('segments'): continue
-   cik,filing,form,name=submissions[key]
-   if date>filing or date<'2019-01-01': continue
-   try: val=float(r['value'])
-   except ValueError: continue
-   if not 100<=val<=1e13: continue
-   facts.add((cik,date,filing,int(val),tag,key,form,name))
+  with z.open('num.txt') as src:
+   header=next(src).decode('utf-8',errors='replace')
+   allow=(b'\tEntityCommonStockSharesOutstanding\t',b'\tCommonStockSharesOutstanding\t')
+   from itertools import chain
+   selected=(row.decode('utf-8',errors='replace') for row in src if allow[0] in row or allow[1] in row)
+   for r in csv.DictReader(chain((header,),selected),delimiter='\t',quoting=csv.QUOTE_NONE):
+    tag=r['tag']; key=r['adsh']; date=iso(r['ddate'])
+    if key not in submissions or tag not in TAGS or r['uom'].lower()!='shares' or r['qtrs']!='0' or not date or r.get('coreg') or r.get('segments'): continue
+    cik,filing,form,name=submissions[key]
+    if date>filing or date<'2019-01-01': continue
+    try: val=float(r['value'])
+    except ValueError: continue
+    if not 100<=val<=1e13: continue
+    facts.add((cik,date,filing,int(val),tag,key,form,name))
  m={}
  for x in facts:
   k=(x[0],x[1],x[2],x[5])
