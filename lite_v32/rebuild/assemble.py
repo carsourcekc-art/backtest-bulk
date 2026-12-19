@@ -2,7 +2,7 @@
 
 Inputs and receipts must be stored in private space. No external I/O.
 """
-import argparse,csv,hashlib,json,re
+import argparse,csv,hashlib,json,re,time
 from pathlib import Path
 import duckdb
 
@@ -53,6 +53,8 @@ def build(month,baseline,pins,out,config):
         for i,spec in enumerate(config['overlays']):
             f=Path(spec['path'])/(month+'.parquet')
             if spec.get('receipt'):
+                until=time.monotonic()+int(spec.get('ready_wait_seconds',0))
+                while (not f.is_file() or not f.with_suffix('.json').is_file()) and time.monotonic()<until:time.sleep(2)
                 evidence=json.loads(f.with_suffix('.json').read_text())
                 h=evidence.get('sha256',evidence.get('output_sha256'))
                 assert h==sha(f),(month,'overlay receipt checksum mismatch')
@@ -94,7 +96,7 @@ def build(month,baseline,pins,out,config):
                 SELECT count(*) FROM (SELECT * FROM old_events EXCEPT SELECT * FROM new_events)""").fetchone()[0]==0,'prior events missing from replacement'
         before=grouped(c,'old',old)
         after=grouped(c,'result',cols)
-        receipt={'month':month,'rows':expected,'columns':types,'old_fields':old,'before':before,'after':after,'event_totals':event_totals,'files':[]}
+        receipt={'month':month,'rows':expected,'columns':types,'old_fields':old,'before':before,'after':after,'event_totals':event_totals,'overlays':[Path(x['path']).name if not x.get('label') else x['label'] for x in config['overlays']],'files':[]}
         for group,clause in zip(GROUPS,["IN ('Nano','Micro','Small','Mid')","IN ('Large','Mega')","='Unresolved'"]):
             prefix=out/f'{month}_{group}'
             parquet=prefix.with_suffix('.parquet'); cp=prefix.with_suffix('.csv')
