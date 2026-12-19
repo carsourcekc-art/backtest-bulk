@@ -8,9 +8,26 @@ permissions:
   contents: read
 concurrency:
   group: sec-market-cap-public-intake
-  cancel-in-progress: false
+  cancel-in-progress: true
 jobs:
+  retire-preview-artifacts:
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Remove any source artifacts from the superseded preview run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api --method POST "repos/$GITHUB_REPOSITORY/actions/runs/50471669585/cancel" --silent || true
+          for i in 1 2 3; do
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/50471669585/artifacts?per_page=100" --jq '.artifacts[].id' | while read -r id; do
+              gh api --method DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$id" --silent
+            done
+            sleep 3
+          done
   filed-shares:
+    needs: retire-preview-artifacts
     runs-on: ubuntu-latest
     timeout-minutes: 25
     strategy:
@@ -29,7 +46,7 @@ jobs:
         run: python lite_v32/recover/sec_shares.py --year ${{ matrix.year }} --workers 1 --work scratch --out public
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: sec-public-share-counts-${{ matrix.year }}
-          path: public/
+          name: sec-public-share-receipt-${{ matrix.year }}
+          path: public/public_shares_receipt_*.json
           if-no-files-found: error
           retention-days: 2
