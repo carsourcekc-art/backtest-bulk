@@ -7,7 +7,7 @@ Specify a new private output directory for each release. Provide a prior release
 The configuration has `types` (new name to SQL type) and `overlays` (objects with `path`, `columns`, optional `replace` for an explicitly approved existing field). Overlay inputs are keyed uniquely by `ticker,trade_date`, named `YYYY_MM.parquet`. Ordinary fills are coalesced only into blanks. Missing dates, cap changes, decreased prior coverage, extra rows, duplicate rows, format differences, invalid event JSON and future news stop the month before it receives a completion receipt.
 
 ```sh
-python lite_v32/rebuild/queue.py --workers 5 --config /private/release.json \
+python lite_v32/rebuild/run_queue.py --workers 5 --config /private/release.json \
   --pins /private/prior_file_index.csv --baseline /private/baseline-spool \
   --reference /private/previous-lite-reference --caps /private/locked-caps \
   --out /private/new-release --delivery-ledger /private/delivery-receipts
@@ -24,3 +24,19 @@ python lite_v32/rebuild/extract.py /private/monthly/2023_09_Nano_Mid.parquet \
 ```
 
 The extractor also accepts a date range and repeated sector and cap filters. Screening always excludes separate grading data. No assumption is made that a blank event field proves that no event happened.
+
+A machine with an already authorized, owner-only Drive rclone setup can run
+`private_rclone_spool.py` concurrently for unattended transport. Set
+`REBUILD_CSV_REMOTE` and `REBUILD_PARQUET_REMOTE` privately. The adapter does
+not authenticate, grant access, or publish release files. In a connected Dot
+run, the private Drive connector can independently fill the same receipt
+ledger instead. The build itself never calls a model or a paid data API.
+
+To supervise the entire build on a private runner, `stages.py --plan PLAN
+--state PRIVATE_STATE --workers 5` runs local stage commands with durable
+receipts, parallel queues and bounded retries. The private plan is a JSON
+list of objects with `name`, `argv`, optional `depends`, `cwd`,
+`requires_after`, `timeout_seconds` and `tries`. Keep release manifests,
+Drive identifiers, input files, credentials and all logs out of Git.
+The private transfer stage can be started alongside the month queue; neither
+should be configured to depend on the other's completion.

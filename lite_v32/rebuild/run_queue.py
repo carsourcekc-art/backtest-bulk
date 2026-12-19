@@ -20,7 +20,14 @@ def main():
     lock=(a.out/'.producer.lock').open('a')
     fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
     manifest=json.loads(a.config.read_text())
+    fingerprint={'configuration_sha256':sha(a.config),'baseline_pins_sha256':sha(a.pins)}
+    release=a.out/'release_lock.json'
+    if release.exists() and json.loads(release.read_text())!=fingerprint:
+        raise RuntimeError('Output directory is pinned to another configuration or baseline')
+    if not release.exists():atomic_json(release,fingerprint)
     pins=pin_index(a.pins);months=sorted({f[:7] for f in pins})
+    weights={m:sum(int(v.get('bytes',v.get('size',0))) for k,v in pins.items() if k.startswith(m+'_')) for m in months}
+    same_disk=a.baseline.stat().st_dev==a.out.stat().st_dev
     running={};failure={};retry={};worker_limit=max(1,min(12,a.workers))
     scripts=Path(__file__).resolve().parent
     def monthbuild(m):
@@ -38,8 +45,15 @@ def main():
         try:
             r=json.loads(f.read_text())
             assert r['month']==m and len(r['files'])==6
-            return all((a.out/x['file']).is_file() and (a.out/x['file']).stat().st_size==x['bytes'] or (a.delivery_ledger and (a.delivery_ledger/(x['file']+'.json')).is_file()) for x in r['files'])
-        except (ValueError,KeyError,AssertionError):return False
+            for x in r['files']:
+                data=a.out/x['file']
+                ledger=a.delivery_ledger/(x['file']+'.json') if a.delivery_ledger else None
+                if ledger and ledger.is_file():
+                    y=json.loads(ledger.read_text())
+                    if y['sha256']!=x['sha256'] or int(y.get('bytes',y.get('size',-1)))!=x['bytes']:return False
+                elif not data.is_file() or data.stat().st_size!=x['bytes']:return False
+            return True
+        except (ValueError,KeyError,AssertionError,FileNotFoundError):return False
     prev_progress=time.monotonic(); successes=0
     with cf.ThreadPoolExecutor(max_workers=worker_limit) as pool:
         while True:
@@ -67,11 +81,23 @@ def main():
             spool=sum(f.stat().st_size for f in a.out.iterdir() if f.suffix in ('.csv','.parquet'))
             free=shutil.disk_usage(a.out).free
             if spool < a.max_spool_mib*2**20 and free>a.min_free_mib*2**20:
+                base_free=shutil.disk_usage(a.baseline).free
+                baseline_reserve=sum(weights[k] for k in running)
+                output_reserve=sum(int(2.25*weights[k])+16*2**20 for k in running)
+                free_buffer=a.min_free_mib*2**20
+                started=False
                 for m in needed:
                     if len(running)>=worker_limit:break
                     if m in running or retry.get(m,0)>time.monotonic():continue
-                    if not all((Path(x['path'])/(m+'.parquet')).is_file() for x in manifest['overlays']):continue
+                    if not all((Path(x['path'])/(m+'.parquet')).is_file() and (not x.get('receipt') or (Path(x['path'])/(m+'.json')).is_file()) for x in manifest['overlays']):continue
                     if not done(m):
+                        base_need=weights[m] if a.reference else 0
+                        out_need=int(2.25*weights[m])+16*2**20
+                        if same_disk:
+                            if free<free_buffer+output_reserve+out_need+baseline_reserve+base_need:continue
+                        else:
+                            if free<free_buffer+output_reserve+out_need or base_free<160*2**20+baseline_reserve+base_need:continue
+                        baseline_reserve+=base_need;output_reserve+=out_need;started=True
                         (a.out/(m+'.receipt.json')).unlink(missing_ok=True)
                         running[m]=pool.submit(monthbuild,m)
             time.sleep(2)

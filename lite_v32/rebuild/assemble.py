@@ -38,6 +38,8 @@ def build(month,baseline,pins,out,config):
     old=fields_csv(files[0])
     assert all(fields_csv(f)==old for f in files)
     types={k:('VARCHAR' if k in TEXT else 'DATE' if k in DATES else 'DOUBLE') for k in old}
+    allowed={'VARCHAR','DATE','DOUBLE','BIGINT','INTEGER','BOOLEAN','SMALLINT','UBIGINT','FLOAT','TIMESTAMP','TIMESTAMP WITH TIME ZONE'}
+    if set(config['types'].values())-allowed:raise ValueError('invalid overlay datatype')
     types.update({k:v for k,v in config['types'].items() if k not in types})
     cols=list(types)
     assert len(cols)==len(set(cols))
@@ -50,6 +52,10 @@ def build(month,baseline,pins,out,config):
         joins=[]
         for i,spec in enumerate(config['overlays']):
             f=Path(spec['path'])/(month+'.parquet')
+            if spec.get('receipt'):
+                evidence=json.loads(f.with_suffix('.json').read_text())
+                h=evidence.get('sha256',evidence.get('output_sha256'))
+                assert h==sha(f),(month,'overlay receipt checksum mismatch')
             a=f'ov{i}'
             c.execute(f'CREATE TEMP VIEW {a} AS SELECT * FROM read_parquet({lit(f)})')
             present=[x[0] for x in c.execute('DESCRIBE '+a).fetchall()]
@@ -71,12 +77,24 @@ def build(month,baseline,pins,out,config):
         changed=' OR '.join('old.'+ident(k)+' IS DISTINCT FROM result.'+ident(k) for k in LOCK)
         lost=' OR '.join('(old.'+ident(k)+' IS NOT NULL AND result.'+ident(k)+' IS NULL)' for k in old)
         assert c.execute(f'SELECT count(*) FILTER (WHERE {changed}),count(*) FILTER (WHERE {lost}) FROM old JOIN result USING(ticker,trade_date)').fetchone()==(0,0)
+        if {'quarter_public_date','quarter_end'}<=set(cols):
+            assert c.execute("SELECT count(*) FROM result WHERE quarter_public_date >= trade_date OR quarter_end >= trade_date OR quarter_end>quarter_public_date").fetchone()[0]==0,'invalid quarterly timing'
+        event_totals=None
         if 'events' in cols:
             assert c.execute("SELECT count(*) FROM result,json_each(try_cast(events AS JSON)) j WHERE TRY_CAST(j.value->>'date' AS DATE) IS NULL OR TRY_CAST(j.value->>'date' AS DATE)>trade_date").fetchone()[0]==0
             assert c.execute("SELECT count(*) FROM result WHERE ordinary_count>20 OR (events IS NOT NULL AND NOT json_valid(events))").fetchone()[0]==0
+            if EVENTS<=set(cols):
+                assert c.execute("SELECT count(*) FROM result WHERE events IS NOT NULL AND json_array_length(events) IS DISTINCT FROM major_count+ordinary_count").fetchone()[0]==0 or 'events' not in srcs
+                event_totals=c.execute("SELECT coalesce(sum(major_count),0),coalesce(sum(ordinary_count),0) FROM result").fetchone()
+            if 'events' in srcs:
+                same_event="try_cast(j.value->>'date' AS DATE),trim(j.value->>'headline')"
+                assert c.execute(f"""WITH old_events AS (
+                  SELECT ticker,trade_date,{same_event} FROM old,json_each(try_cast(events AS JSON)) j),
+                new_events AS (SELECT ticker,trade_date,{same_event} FROM result,json_each(try_cast(events AS JSON)) j)
+                SELECT count(*) FROM (SELECT * FROM old_events EXCEPT SELECT * FROM new_events)""").fetchone()[0]==0,'prior events missing from replacement'
         before=grouped(c,'old',old)
         after=grouped(c,'result',cols)
-        receipt={'month':month,'rows':expected,'columns':types,'old_fields':old,'before':before,'after':after,'files':[]}
+        receipt={'month':month,'rows':expected,'columns':types,'old_fields':old,'before':before,'after':after,'event_totals':event_totals,'files':[]}
         for group,clause in zip(GROUPS,["IN ('Nano','Micro','Small','Mid')","IN ('Large','Mega')","='Unresolved'"]):
             prefix=out/f'{month}_{group}'
             parquet=prefix.with_suffix('.parquet'); cp=prefix.with_suffix('.csv')

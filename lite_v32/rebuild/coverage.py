@@ -11,7 +11,7 @@ def save(p,header,rows):
 def pct(n,d):return round(100*n/d,6) if d else None
 def run(out,receipts,months,expected_rows,delivery=None):
     out.mkdir(parents=True,exist_ok=True)
-    c=defaultdict(lambda:[0,0,0]);files=[];schema=None;total=0
+    c=defaultdict(lambda:[0,0,0]);files=[];schema=None;total=0;major=ordinary=0
     missing=[]
     for m in months:
         f=receipts/f'{m}.receipt.json'
@@ -20,6 +20,8 @@ def run(out,receipts,months,expected_rows,delivery=None):
         if schema is None:schema=r['columns']
         assert r['columns']==schema and list(r['columns'])==list(schema)
         total+=r['rows']
+        if r.get('event_totals') is not None:
+            major+=r['event_totals'][0];ordinary+=r['event_totals'][1]
         for before,after in zip(r['before'],r['after'],strict=True):
             category,qual,n=after[:3]
             assert list(before[:3])==list(after[:3])
@@ -51,7 +53,7 @@ def run(out,receipts,months,expected_rows,delivery=None):
     save(out/'Monthly_File_Index.csv',('month','file','stock_dates','bytes','sha256','drive_id','private_url'),files)
     ncap=c[('ALL','ALL','ALL','market_cap')][2]
     events=c[('ALL','ALL','ALL','events')][2]
-    summary={'stock_dates':total,'calendar_months':len(months),'fields':len(schema),'csv_files':len(files)//2,'parquet_files':len(files)//2,'csv_bytes':sum(f[3] for f in files if f[1].endswith('.csv')),'parquet_bytes':sum(f[3] for f in files if f[1].endswith('.parquet')),'cap_rows':ncap,'cap_coverage_pct':pct(ncap,total),'stock_dates_with_events':events,'mean_coverage_pct':round(sum(c[('ALL','ALL','ALL',k)][2] for k in schema)*100/(total*len(schema)),6),'remote_verified':bool(delivery)}
+    summary={'stock_dates':total,'calendar_months':len(months),'fields':len(schema),'csv_files':len(files)//2,'parquet_files':len(files)//2,'csv_bytes':sum(f[3] for f in files if f[1].endswith('.csv')),'parquet_bytes':sum(f[3] for f in files if f[1].endswith('.parquet')),'cap_rows':ncap,'cap_coverage_pct':pct(ncap,total),'stock_dates_with_events':events,'material_event_candidates':int(major),'ordinary_events':int(ordinary),'mean_coverage_pct':round(sum(c[('ALL','ALL','ALL',k)][2] for k in schema)*100/(total*len(schema)),6),'remote_verified':bool(delivery)}
     (out/'Build_Summary.json').write_text(json.dumps(summary,indent=2)+'\n')
     return summary
 def main():
