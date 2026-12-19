@@ -20,7 +20,7 @@ def main():
  by=collections.defaultdict(collections.Counter)
  for x in r:
   for values in x['coverage']:
-   row=dict(zip(x['coverage_columns'],values));g=row.pop('market_cap_category');q=row.pop('market_cap_quality')
+   g,q,total,earlier=values[:4]; row=dict(zip(x['coverage_columns'][4:],values[4:]));row.update(rows=total,earlier_cap=earlier)
    for key in [(x['month'][:4],g,q),(x['month'][:4],g,'ALL'),(x['month'][:4],'ALL','ALL'),('ALL',g,'ALL'),('ALL','ALL',q),('ALL','ALL','ALL')]:
     by[key].update(row)
  def importance(f):
