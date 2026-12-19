@@ -28,7 +28,8 @@ def main():
     AND (try_cast(p.sec_cik AS BIGINT) IS NULL OR try_cast(p.sec_cik AS BIGINT)=i.cik) THEN i.cik END matched_cik
  FROM stock p JOIN caps k USING(ticker,trade_date)
  LEFT JOIN ids i USING(ticker)
- WHERE k.cap IS NULL AND p.close>0 AND isfinite(p.close);
+ WHERE k.cap IS NULL AND p.close>0 AND isfinite(p.close)
+ AND p.ticker NOT IN ('VLCN'); -- documented repeated reverse splits require a separate price-basis rebuild
  CREATE TABLE native_dates AS SELECT s.ticker,s.cik,parse_day(t.trans_date) d,try_cast(t.trans_pricepershare AS DOUBLE) px
  FROM trade t JOIN filing_symbols s USING(accession_number) JOIN ids i ON s.ticker=i.ticker AND s.cik=i.cik
  WHERE s.ticker IN (SELECT DISTINCT ticker FROM missing WHERE matched_cik IS NOT NULL)
@@ -105,7 +106,7 @@ def main():
  UNION ALL
  SELECT p.ticker,p.trade_date,p.cap,p.category,p.quality,p.cik,NULL,p.source_filing_date,p.source_shares_date,p.sized_shares,p.scale,p.accession
  FROM candidates p ANTI JOIN alias_proof a USING(ticker,trade_date)
- WHERE p.cap>0 AND isfinite(p.cap) AND (p.share_ratio IS NULL OR p.share_ratio BETWEEN .2 AND 5)
+ WHERE p.cap>0 AND p.cap<2e11 AND isfinite(p.cap) AND (p.share_ratio IS NULL OR p.share_ratio BETWEEN .2 AND 5)
  """)
  c.execute(f"""INSERT INTO fill
  WITH marked AS (
@@ -128,11 +129,16 @@ def main():
  WHEN d-l.d<=90 AND l.basis=price_basis AND close/l.px BETWEEN .5 AND 2 THEN 'estimated_nearby_earlier_cap'
  ELSE 'estimated_nearby_later_cap' END,matched_cik,NULL,NULL,NULL,NULL,NULL,NULL
  FROM v WHERE modeled>0 AND isfinite(modeled)""")
+ # BGNE/ONC traded in ADSs, 13 ordinary shares per ADS. Correct only inferred
+ # rows demonstrably carrying the ordinary-share count on an ADS quote.
+ c.execute(f"""UPDATE fill f SET cap=f.cap/13,category={macro('f.cap/13')},quality='ads_ratio_corrected_estimate'
+ FROM missing m WHERE f.ticker=m.ticker AND f.trade_date=m.d AND f.cik=1651308
+ AND f.ticker IN ('BGNE','ONC') AND f.cap/m.close>500000000""")
  assert c.execute("SELECT count(*)=count(DISTINCT(ticker,trade_date)) FROM fill").fetchone()[0]
  assert c.execute("SELECT count(*)=0 FROM fill f LEFT JOIN caps c USING(ticker,trade_date) WHERE c.ticker IS NULL OR c.cap IS NOT NULL").fetchone()[0]
  c.execute("""COPY (SELECT * FROM fill ORDER BY trade_date,ticker) TO ? (FORMAT parquet,COMPRESSION zstd)""",[str(a.out/'Recovered_Market_Caps.parquet')])
  c.execute("""COPY (SELECT ticker,trade_date,category AS market_cap_category,round(cap)::BIGINT AS market_cap,quality AS market_cap_quality FROM fill ORDER BY trade_date,ticker) TO ? (HEADER)""",[str(a.out/'Recovered_Market_Caps.csv')])
- c.execute("""COPY (SELECT ticker,trade_date,cik,sized_shares,accession,source_filing_date,round(unverified_basis_cap)::BIGINT approximate_cap,price_basis FROM candidates WHERE cap IS NULL ORDER BY ticker,trade_date) TO ? (FORMAT parquet, COMPRESSION zstd)""",[str(a.out/'Price_Basis_Unresolved.parquet')])
+ c.execute("""COPY (SELECT ticker,trade_date,cik,sized_shares,accession,source_filing_date,CASE WHEN unverified_basis_cap BETWEEN 1 AND 2e12 THEN round(unverified_basis_cap)::BIGINT END approximate_cap,price_basis FROM candidates WHERE cap IS NULL ORDER BY ticker,trade_date) TO ? (FORMAT parquet, COMPRESSION zstd)""",[str(a.out/'Price_Basis_Unresolved.parquet')])
  kind=c.execute("SELECT quality,count(*),count(distinct ticker) FROM fill GROUP BY 1 ORDER BY 1").fetchall()
  count=c.execute("SELECT count(*) stock_dates,count(cap) filled FROM caps").fetchone()
  new=sum(x[1] for x in kind)
