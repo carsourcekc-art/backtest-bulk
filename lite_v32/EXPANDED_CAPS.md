@@ -1,0 +1,8 @@
+# Expanded market cap classification
+Use this variant when getting a defensible size category on as many stock dates as possible matters more than knowing the exact market cap on that date. It does not change the source master or the separate strict Lite build.
+
+1. Run `expand_caps.py --parts PRIVATE_PROJECTIONS --out PRIVATE_CAP_OVERLAYS`. It preserves verified values, keeps the useful broader estimates, interpolates between known observations, and carries earlier or later observations within a continuing ticker history. A long break in trading or an identified issuer/security change starts a new episode.
+2. Run `issuer_cap_fallback.py --base PRIVATE_CAP_OVERLAYS --parts PRIVATE_PROJECTIONS --out PRIVATE_ISSUER_CAPS`. Optional `--legacy-profiles` supplies matching local historical profiles used for exact legal names and checking preferred share symbol links. Verified values never change. An issuer fallback measures the issuer's approximate size, not the market value of the individual preferred issue. Unknown cases stay separate.
+3. Run `queue_months.py` with the normal private inputs and add `--caps PRIVATE_ISSUER_CAPS --out PRIVATE_MONTHLY_OUTPUT`. Run `audit.py` against the new receipts. Store CSVs and audits privately, never in a public repository. The annual grading files are unchanged and should stay separate.
+
+For strict no lookahead work, use the original Lite build. This expanded CSV can use later evidence for the **market cap category**; other screening fields are unchanged. The value and its quality label are included so you can distinguish measurements from approximations.
