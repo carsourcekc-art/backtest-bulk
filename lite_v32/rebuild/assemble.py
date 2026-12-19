@@ -2,7 +2,7 @@
 
 Inputs and receipts must be stored in private space. No external I/O.
 """
-import argparse,csv,hashlib,json,re,time
+import argparse,csv,gzip,hashlib,json,re,shutil,time
 from pathlib import Path
 import duckdb
 
@@ -23,6 +23,19 @@ def atomic_json(p,v):
     t=p.with_suffix('.json.tmp')
     t.write_text(json.dumps(v,default=str,separators=(',',':'))+'\n')
     t.replace(p)
+def gzip_verified(p):
+    # Transport fallback only. Preserve the exact logical CSV bytes and name.
+    n=p.stat().st_size
+    h=sha(p)
+    gz=p.with_suffix(p.suffix+'.gz')
+    tmp=gz.with_suffix('.gz.tmp')
+    with p.open('rb') as fin,tmp.open('wb') as raw,gzip.GzipFile(filename='',mode='wb',fileobj=raw,compresslevel=3,mtime=0) as fout:
+        shutil.copyfileobj(fin,fout,1<<20)
+    with gzip.open(tmp,'rb') as f:
+        assert hashlib.file_digest(f,'sha256').hexdigest()==h
+    tmp.replace(gz)
+    return gz,{'logical_file':p.name,'logical_bytes':n,'logical_sha256':h,'encoding':'gzip'}
+
 def fields_csv(p):
     with p.open(newline='') as f:return next(csv.reader(f))
 def read_csv(paths, schema):
@@ -118,8 +131,13 @@ def build(month,baseline,pins,out,config):
             n,errors=c.execute('SELECT count(*), count(*) FILTER (WHERE p.ticker IS NULL OR s.ticker IS NULL OR '+delta+') FROM pcheck p FULL OUTER JOIN ccheck s USING(ticker,trade_date)').fetchone()
             assert errors==0 and n==int(pins[cp.name]['rows']),(cp.name,n,errors)
             pt.replace(parquet);ct.replace(cp)
-            for f in (cp,parquet):
-                receipt['files'].append({'file':f.name,'sha256':sha(f),'bytes':f.stat().st_size,'rows':n})
+            cf=cp
+            enc={}
+            max_plain=int(config.get('gzip_at_bytes',0))
+            if max_plain and cp.stat().st_size>=max_plain:
+                cf,enc=gzip_verified(cp);cp.unlink()
+            for f in (cf,parquet):
+                receipt['files'].append({'file':f.name,'sha256':sha(f),'bytes':f.stat().st_size,'rows':n,**(enc if f==cf else {})})
         assert sum(f['rows'] for f in receipt['files'])==2*expected
         atomic_json(out/f'{month}.receipt.json',receipt)
     return receipt

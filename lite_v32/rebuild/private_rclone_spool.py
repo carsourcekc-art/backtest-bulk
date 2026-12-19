@@ -19,7 +19,7 @@ import subprocess
 import sys
 import time
 
-NAME = re.compile(r"20\d{2}_(?:0[1-9]|1[0-2])_(?:Nano_Mid|Large_Mega|Unresolved)\.(?:csv|parquet)$")
+NAME = re.compile(r"20\d{2}_(?:0[1-9]|1[0-2])_(?:Nano_Mid|Large_Mega|Unresolved)\.(?:csv(?:\.gz)?|parquet)$")
 
 def entries(spool):
     allfiles = {}
@@ -91,7 +91,7 @@ def atom(path, body):
 
 def send(item, spool, ledger, remotes, maps, clear):
     n = item['file']
-    ext = n.rsplit('.',1)[1]
+    ext = 'csv' if n.endswith('.csv.gz') else n.rsplit('.',1)[1]
     remote = remotes[ext].rstrip('/')
     path = remote + ('/' if not remote.endswith(':') else '') + n
     local = spool / n

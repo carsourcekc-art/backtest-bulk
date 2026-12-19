@@ -40,3 +40,10 @@ list of objects with `name`, `argv`, optional `depends`, `cwd`,
 Drive identifiers, input files, credentials and all logs out of Git.
 The private transfer stage can be started alongside the month queue; neither
 should be configured to depend on the other's completion.
+
+For a transport that limits one file to 100 MiB, set `gzip_at_bytes` to
+`104857601` in the private release configuration. Oversize CSVs are stored
+as `.csv.gz`, with the logical uncompressed name, size and SHA-256 in the
+index. They decompress byte for byte to the validated plain CSV. Parquet
+files and CSV screening values are unchanged. Set `extract.py --max-mib 4.4`
+to split an Instant export safely on stock-date boundaries.

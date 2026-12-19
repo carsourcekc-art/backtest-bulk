@@ -78,7 +78,7 @@ def main():
             if len(completed)==len(months):break
             if not running and (not needed or time.monotonic()-prev_progress>a.ready_timeout):
                 raise RuntimeError('Release incomplete; inspect checkpoint and month logs. Restart same command to resume.')
-            spool=sum(f.stat().st_size for f in a.out.iterdir() if f.suffix in ('.csv','.parquet'))
+            spool=sum(f.stat().st_size for f in a.out.iterdir() if f.suffix in ('.csv','.parquet','.gz'))
             free=shutil.disk_usage(a.out).free
             if spool < a.max_spool_mib*2**20 and free>a.min_free_mib*2**20:
                 base_free=shutil.disk_usage(a.baseline).free
