@@ -49,13 +49,14 @@ def process(m,i):
         keep=t/f'retained.{kind}'
         removed=t/f'backup.{kind}'
         mask=t/'mask.gz'
+        index=t/'recovery_index.csv.gz'
         receipt=t/'receipt.json'
         decisions=t/'eligibility.sqlite'
         assert stat(x['path'])==orig
         pull(x['path'],src);pull(dest('eligibility.sqlite'),decisions)
         assert src.stat().st_size==orig['Size'] and sha(src)==x['sha256']
         assert sha(decisions)==m['decisions_sha256']
-        cmd=[sys.executable,'exact_filter.py','split','--input',str(src),'--keep',str(keep),'--removed',str(removed),'--mask',str(mask),'--receipt',str(receipt),'--decisions',str(decisions),'--ticker-col',x['ticker_col'],'--date-col',x['date_col']]
+        cmd=[sys.executable,'exact_filter.py','split','--input',str(src),'--keep',str(keep),'--removed',str(removed),'--mask',str(mask),'--receipt',str(receipt),'--decisions',str(decisions),'--ticker-col',x['ticker_col'],'--date-col',x['date_col'],'--recovery-index',str(index)]
         if x.get('identity_col'):cmd+=['--identity-col',x['identity_col']]
         xrun=subprocess.run(cmd,capture_output=True)
         if xrun.returncode:raise RuntimeError('Filtering or exact validation failed')
@@ -65,7 +66,7 @@ def process(m,i):
         summary=json.loads(receipt.read_text())
         assert summary['status']=='validated' and summary['input_rows']==sum(summary[k] for k in ('kept_rows','excluded_rows','residual_rows'))
         unchanged=summary['input_rows']==summary['kept_rows']
-        for f in ((removed,mask,receipt) if unchanged else (keep,removed,mask,receipt)):
+        for f in ((removed,mask,receipt) if unchanged else (keep,removed,mask,receipt,index)):
             push(f,out+'/'+f.name);hashes[f.name]=sha(f)
         assert stat(x['path'])==orig
         commit.write_text(json.dumps(dict(source=orig,rules_sha256=m['decisions_sha256'],products=hashes,unchanged=unchanged)))
@@ -83,7 +84,7 @@ def publish_candidate(m):
             assert r['source']==source and r['rules_sha256']==m['decisions_sha256']
             kind=x['format']; assert kind in ('csv','csv.gz','parquet')
             expected={f'backup.{kind}','mask.gz','receipt.json'}
-            if not r['unchanged']:expected.add(f'retained.{kind}')
+            if not r['unchanged']:expected.update((f'retained.{kind}','recovery_index.csv.gz'))
             assert set(r['products'])==expected
             for name,h in r['products'].items():
                 local=t/name
@@ -100,7 +101,7 @@ def publish_candidate(m):
                 active_path=x['path'] if r['unchanged'] else out+f'/retained.{kind}',
                 active_sha256=x['sha256'] if r['unchanged'] else r['products'][f'retained.{kind}'],
                 source_reused=r['unchanged'],receipt_path=out+'/receipt.json',recovery_path=out+f'/backup.{kind}',
-                restoration_mask_path=out+'/mask.gz',products=r['products']))
+                restoration_mask_path=out+'/mask.gz',removed_record_index_path=out+'/recovery_index.csv.gz' if not r['unchanged'] else None,products=r['products']))
     for x in m['files']:assert stat(x['path'])==x['fingerprint']
     with tempfile.TemporaryDirectory() as t:
         t=pathlib.Path(t)
