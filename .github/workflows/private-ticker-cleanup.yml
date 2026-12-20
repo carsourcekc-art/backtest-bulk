@@ -1,0 +1,102 @@
+name: Private ticker cleanup staging only
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        required: true
+        type: choice
+        options: [probe, stage]
+        default: probe
+permissions:
+  contents: read
+concurrency:
+  group: private-ticker-cleanup
+  cancel-in-progress: false
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: sudo apt-get install -y -qq rclone
+      - id: plan
+        env:
+          MODE: ${{ inputs.mode }}
+          DRIVE_CONFIG: ${{ secrets.BACKTEST_DRIVE_CONFIG }}
+          CLEANUP_PRIVATE_PREFIX: backtest:private-cleanup
+        shell: bash
+        run: |
+          set -eu
+          if [[ -z "$DRIVE_CONFIG" ]]; then echo "Existing Drive runner credential absent"; exit 1; fi
+          umask 077
+          export RCLONE_CONFIG="$RUNNER_TEMP/drive.conf"
+          trap 'rm -f "$RCLONE_CONFIG"' EXIT
+          printf '%s\n' "$DRIVE_CONFIG" > "$RCLONE_CONFIG"
+          unset DRIVE_CONFIG
+          if [[ "$MODE" == probe ]]; then
+            if rclone lsf backtest: >/dev/null 2>&1; then echo "Existing Drive authorization verified"; else echo "Existing Drive authorization failed"; exit 1; fi
+          else
+            python ticker_cleanup/drive_worker.py plan
+          fi
+  stage:
+    needs: plan
+    if: inputs.mode == 'stage'
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - run: sudo apt-get install -y -qq rclone && python -m pip install pyarrow==26.0.1
+      - name: Filter and validate private candidates
+        env:
+          IDS: ${{ matrix.ids }}
+          DRIVE_CONFIG: ${{ secrets.BACKTEST_DRIVE_CONFIG }}
+          CLEANUP_PRIVATE_PREFIX: backtest:private-cleanup
+        shell: bash
+        run: |
+          set -eu
+          umask 077
+          export RCLONE_CONFIG="$RUNNER_TEMP/drive.conf"
+          trap 'rm -f "$RCLONE_CONFIG"' EXIT
+          [[ -n "$DRIVE_CONFIG" ]]
+          printf '%s\n' "$DRIVE_CONFIG" > "$RCLONE_CONFIG"
+          unset DRIVE_CONFIG
+          cd ticker_cleanup
+          python drive_worker.py worker "$IDS"
+  finalize:
+    needs: [plan, stage]
+    if: inputs.mode == 'stage' && needs.stage.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: sudo apt-get install -y -qq rclone
+      - name: Verify all staged bytes and publish private successor manifest only
+        env:
+          DRIVE_CONFIG: ${{ secrets.BACKTEST_DRIVE_CONFIG }}
+          CLEANUP_PRIVATE_PREFIX: backtest:private-cleanup
+        shell: bash
+        run: |
+          set -eu
+          umask 077
+          export RCLONE_CONFIG="$RUNNER_TEMP/drive.conf"
+          trap 'rm -f "$RCLONE_CONFIG"' EXIT
+          [[ -n "$DRIVE_CONFIG" ]]
+          printf '%s\n' "$DRIVE_CONFIG" > "$RCLONE_CONFIG"
+          unset DRIVE_CONFIG
+          cd ticker_cleanup
+          python drive_worker.py finalize
