@@ -1,0 +1,29 @@
+name: Check existing private Drive authorization
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/private-drive-readonly-probe.yml']
+permissions: {}
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check existing credential without displaying any Drive information
+        env:
+          DRIVE_CONFIG: ${{ secrets.BACKTEST_DRIVE_CONFIG }}
+        shell: bash
+        run: |
+          set -eu
+          if [[ -z "$DRIVE_CONFIG" ]]; then echo "Existing Drive runner credential absent"; exit 1; fi
+          umask 077
+          export RCLONE_CONFIG="$RUNNER_TEMP/drive.conf"
+          trap 'rm -f "$RCLONE_CONFIG"' EXIT
+          printf '%s\n' "$DRIVE_CONFIG" > "$RCLONE_CONFIG"
+          unset DRIVE_CONFIG
+          sudo apt-get install -y -qq rclone
+          if timeout 45s rclone lsf backtest: >/dev/null 2>&1; then
+            echo "Existing Drive read authorization verified"
+          else
+            echo "Existing Drive authorization probe failed"; exit 1
+          fi
