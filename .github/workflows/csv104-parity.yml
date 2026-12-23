@@ -1,0 +1,52 @@
+name: CSV 104 field parity
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/csv104-parity.yml'
+permissions:
+  contents: read
+concurrency:
+  group: csv104-parity
+  cancel-in-progress: false
+env:
+  BACKTEST_DRIVE_CREDENTIALS: ${{ secrets.BACKTEST_DRIVE_CREDENTIALS }}
+  BACKTEST_PARITY_CONFIG: ${{ secrets.BACKTEST_PARITY_CONFIG }}
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install pyarrow==19.0.1 google-api-python-client==2.160.0 google-auth==2.38.0
+      - run: python csv_parity/parquet_csv_parity.py preflight
+  convert:
+    needs: preflight
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      max-parallel: 12
+      matrix:
+        shard: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install pyarrow==19.0.1 google-api-python-client==2.160.0 google-auth==2.38.0
+      - run: python csv_parity/parquet_csv_parity.py worker --shard ${{ matrix.shard }}
+  verify:
+    needs: convert
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install pyarrow==19.0.1 google-api-python-client==2.160.0 google-auth==2.38.0
+      - run: python csv_parity/parquet_csv_parity.py verify
