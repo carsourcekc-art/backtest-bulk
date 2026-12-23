@@ -9,7 +9,7 @@ import pyarrow.parquet as pq
 
 FIELDS = 104
 SETS = ("all", "A", "B", "C", "D")
-SHARDS = 24
+SHARDS = 40
 NAME = re.compile(r"^(20\d\d_\d\d)_(Nano_Mid|Large_Mega|Unresolved)(?:_([ABCD]))?\.parquet$")
 FOLDER = "application/vnd.google-apps.folder"
 META = "id,name,size,md5Checksum,version,appProperties,mimeType,parents,trashed"
