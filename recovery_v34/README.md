@@ -1,5 +1,7 @@
 # Pinned historical master recovery
 
+**Integrity prerequisite:** An input partition must pass an exact historical ticker/date/CIK comparison against the independently validated historical identity overlay. Preliminary drafts with misordered derived identities must not be used for research. The recovery program now refuses such inputs.
+
 This reusable Python program performs one validated monthly Parquet patch. It reads private input files and evidence from a caller-supplied local directory and emits a separate output and JSON receipt. It never uploads data, changes authentication, modifies the source, guesses missing values, or invokes an AI model.
 
 The supplied evidence is prepared from independently verified dated SEC records and source receipts. All inputs must be transferred privately through your authorized Drive workflow or equivalent. Do not commit evidence, private IDs, data, or credentials to a public repository.
@@ -7,6 +9,8 @@ The supplied evidence is prepared from independently verified dated SEC records 
 Install dependencies: python -m pip install -r requirements.txt
 
 Prepare the evidence directory with:
+* Recovery_Historical_Identity_Overlay.parquet
+* Recovery_Historical_Identity_Receipt.json
 * SEC_Direct_Official_Financial_Timeline.parquet
 * SEC_Direct_Official_Timeline_Receipt.json
 * SEC_Insider_Recovered_Daily_Increment.parquet
