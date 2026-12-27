@@ -1,0 +1,221 @@
+{
+  "recovery_quarter_operating_income": [
+    "sec_y1_fill_operating_income_quarter",
+    "sec_y2_fill_operating_income_quarter",
+    "sec_y3_fill_operating_income_quarter",
+    "sec_y4_fill_operating_income_quarter",
+    "sec_y5_fill_operating_income_quarter",
+    "sec_y6_fill_operating_income_quarter",
+    "syncster_quarter_operating_income"
+  ],
+  "recovery_annual_tax_provision": [],
+  "recovery_annual_research_and_development": [],
+  "recovery_annual_investing_cash_flow": [
+    "syncster_annual_investing_cash_flow"
+  ],
+  "recovery_annual_net_income": [
+    "syncster_annual_net_income"
+  ],
+  "recovery_quarter_basic_average_shares": [],
+  "recovery_balance_additional_paid_in_capital": [],
+  "recovery_annual_cost_of_revenue": [],
+  "recovery_annual_financing_cash_flow": [
+    "syncster_annual_financing_cash_flow"
+  ],
+  "recovery_balance_long_term_debt": [
+    "companyfacts_debt_noncurrent_usd",
+    "sec_noncurrent_long_term_debt",
+    "sec_y1_fill_debt_noncurrent",
+    "sec_y2_fill_debt_noncurrent",
+    "sec_y3_fill_debt_noncurrent",
+    "sec_y4_fill_debt_noncurrent",
+    "sec_y5_fill_debt_noncurrent",
+    "sec_y6_fill_debt_noncurrent",
+    "syncster_annual_long_term_debt",
+    "syncster_quarter_long_term_debt"
+  ],
+  "recovery_quarter_capital_expenditure": [],
+  "recovery_balance_accounts_receivable": [
+    "cf_v11_receivables_current",
+    "sec_y1_fill_receivables_current",
+    "sec_y2_fill_receivables_current",
+    "sec_y3_fill_receivables_current",
+    "sec_y4_fill_receivables_current",
+    "sec_y5_fill_receivables_current",
+    "sec_y6_fill_receivables_current",
+    "syncster_annual_receivables",
+    "syncster_quarter_receivables"
+  ],
+  "recovery_quarter_stock_based_compensation": [],
+  "recovery_balance_current_debt": [
+    "cf_v11_debt_long_term_current",
+    "sec_current_long_term_debt",
+    "syncster_annual_current_long_term_debt",
+    "syncster_quarter_current_long_term_debt"
+  ],
+  "recovery_balance_total_non_current_assets": [],
+  "recovery_quarter_cost_of_revenue": [],
+  "recovery_quarter_financing_cash_flow": [
+    "syncster_quarter_financing_cash_flow"
+  ],
+  "recovery_balance_cash_and_cash_equivalents": [
+    "companyfacts_cash_usd",
+    "defeatbeta_balance_cash_and_cash_equivalents",
+    "syncster_annual_cash",
+    "syncster_quarter_cash",
+    "zalize_cash"
+  ],
+  "recovery_balance_goodwill": [
+    "companyfacts_goodwill_usd"
+  ],
+  "recovery_annual_operating_cash_flow": [
+    "syncster_annual_operating_cash_flow"
+  ],
+  "recovery_annual_pretax_income": [],
+  "recovery_quarter_diluted_average_shares": [],
+  "recovery_quarter_interest_expense": [],
+  "recovery_quarter_selling_gen_admin": [],
+  "recovery_balance_net_ppe": [],
+  "recovery_quarter_operating_cash_flow": [
+    "operating_cash_flow_quarter",
+    "sec_y1_fill_operating_cash_flow_quarter",
+    "sec_y2_fill_operating_cash_flow_quarter",
+    "sec_y3_fill_operating_cash_flow_quarter",
+    "sec_y4_fill_operating_cash_flow_quarter",
+    "sec_y5_fill_operating_cash_flow_quarter",
+    "sec_y6_fill_operating_cash_flow_quarter",
+    "syncster_quarter_operating_cash_flow"
+  ],
+  "recovery_quarter_pretax_income": [],
+  "recovery_annual_interest_expense": [],
+  "recovery_annual_diluted_average_shares": [],
+  "recovery_annual_selling_gen_admin": [],
+  "recovery_balance_stockholders_equity": [
+    "defeatbeta_balance_stockholders_equity",
+    "syncster_annual_equity",
+    "syncster_quarter_equity",
+    "zalize_stockholders_equity"
+  ],
+  "recovery_balance_total_assets": [
+    "defeatbeta_balance_total_assets",
+    "reported_total_assets",
+    "sec_assets",
+    "sec_y1_fill_assets",
+    "sec_y2_fill_assets",
+    "sec_y3_fill_assets",
+    "sec_y4_fill_assets",
+    "sec_y5_fill_assets",
+    "sec_y6_fill_assets",
+    "supplemental_assets",
+    "syncster_annual_assets",
+    "syncster_quarter_assets",
+    "total_assets",
+    "zalize_assets"
+  ],
+  "recovery_annual_capital_expenditure": [],
+  "recovery_balance_accounts_payable": [
+    "cf_v11_accounts_payable_current",
+    "companyfacts_accounts_payable_current_usd"
+  ],
+  "recovery_annual_stock_based_compensation": [],
+  "recovery_annual_depreciation_and_amortization": [],
+  "recovery_quarter_net_income_common_stockholders": [
+    "defeatbeta_quarter_net_income_common_stockholders"
+  ],
+  "recovery_quarter_total_revenue": [
+    "defeatbeta_quarter_total_revenue",
+    "sec_y1_fill_revenue_quarter",
+    "sec_y2_fill_revenue_quarter",
+    "sec_y3_fill_revenue_quarter",
+    "sec_y4_fill_revenue_quarter",
+    "sec_y5_fill_revenue_quarter",
+    "sec_y6_fill_revenue_quarter",
+    "syncster_quarter_revenue"
+  ],
+  "recovery_balance_inventory": [],
+  "recovery_annual_gross_profit": [
+    "syncster_annual_gross_profit"
+  ],
+  "recovery_balance_retained_earnings": [],
+  "recovery_annual_operating_income": [
+    "syncster_annual_operating_income"
+  ],
+  "recovery_quarter_tax_provision": [],
+  "recovery_quarter_research_and_development": [],
+  "recovery_balance_current_assets": [
+    "additional_current_assets",
+    "cf_v11_current_assets",
+    "defeatbeta_balance_current_assets",
+    "reported_current_assets",
+    "sec_current_assets",
+    "sec_y1_fill_current_assets",
+    "sec_y2_fill_current_assets",
+    "sec_y3_fill_current_assets",
+    "sec_y4_fill_current_assets",
+    "sec_y5_fill_current_assets",
+    "sec_y6_fill_current_assets",
+    "syncster_annual_current_assets",
+    "syncster_quarter_current_assets"
+  ],
+  "recovery_balance_common_stock": [],
+  "recovery_quarter_investing_cash_flow": [
+    "syncster_quarter_investing_cash_flow"
+  ],
+  "recovery_quarter_net_income": [
+    "sec_y1_fill_net_income_quarter",
+    "sec_y2_fill_net_income_quarter",
+    "sec_y3_fill_net_income_quarter",
+    "sec_y4_fill_net_income_quarter",
+    "sec_y5_fill_net_income_quarter",
+    "sec_y6_fill_net_income_quarter",
+    "syncster_quarter_net_income"
+  ],
+  "recovery_annual_basic_average_shares": [],
+  "recovery_balance_total_equity_gross_minority_interest": [],
+  "recovery_balance_current_liabilities": [
+    "additional_current_liabilities",
+    "cf_v11_current_liabilities",
+    "defeatbeta_balance_current_liabilities",
+    "reported_current_liabilities",
+    "sec_current_liabilities",
+    "sec_y1_fill_current_liabilities",
+    "sec_y2_fill_current_liabilities",
+    "sec_y3_fill_current_liabilities",
+    "sec_y4_fill_current_liabilities",
+    "sec_y5_fill_current_liabilities",
+    "sec_y6_fill_current_liabilities",
+    "syncster_annual_current_liabilities",
+    "syncster_quarter_current_liabilities"
+  ],
+  "recovery_balance_total_non_current_liabilities_net_minority_interest": [],
+  "recovery_annual_net_income_common_stockholders": [],
+  "recovery_quarter_gross_profit": [
+    "sec_y1_fill_gross_profit_quarter",
+    "sec_y2_fill_gross_profit_quarter",
+    "sec_y3_fill_gross_profit_quarter",
+    "sec_y4_fill_gross_profit_quarter",
+    "sec_y5_fill_gross_profit_quarter",
+    "sec_y6_fill_gross_profit_quarter",
+    "syncster_quarter_gross_profit"
+  ],
+  "recovery_balance_total_liabilities_net_minority_interest": [
+    "defeatbeta_balance_total_liabilities_net_minority_interest",
+    "reported_total_liabilities",
+    "sec_liabilities",
+    "sec_y1_fill_liabilities",
+    "sec_y2_fill_liabilities",
+    "sec_y3_fill_liabilities",
+    "sec_y4_fill_liabilities",
+    "sec_y5_fill_liabilities",
+    "sec_y6_fill_liabilities",
+    "supplemental_liabilities",
+    "syncster_annual_liabilities",
+    "syncster_quarter_liabilities",
+    "total_liabilities",
+    "zalize_liabilities"
+  ],
+  "recovery_annual_total_revenue": [
+    "syncster_annual_revenue"
+  ],
+  "recovery_quarter_depreciation_and_amortization": []
+}
