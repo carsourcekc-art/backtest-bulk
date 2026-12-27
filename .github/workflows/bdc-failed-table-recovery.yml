@@ -1,0 +1,41 @@
+name: SEC BDC failed table recovery
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/bdc-failed-table-recovery.yml']
+permissions:
+  contents: read
+concurrency:
+  group: sec-bdc-failed-table-recovery
+  cancel-in-progress: false
+jobs:
+  repair:
+    if: github.event.repository.private == false
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        archive: ['2024q1_bdc.zip','2024q2_bdc.zip','2024q3_bdc.zip','2024q4_bdc.zip','2025q1_bdc.zip','2025q2_bdc.zip','2025q3_bdc.zip','2025q4_bdc.zip','2026_03_bdc.zip','2026_05_bdc.zip']
+    name: Repair ${{ matrix.archive }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - run: pip install --disable-pip-version-check pyarrow==23.0.1
+      - name: Recover only previously failed tables with exact row accounting
+        env:
+          SEC_USER_AGENT: Historical Data Research OpenAI Dot support@openai.com
+        run: python bdc_repair.py "${{ matrix.archive }}"
+      - name: Save public SEC repair output for transfer to Drive
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: bdc-repair-${{ matrix.archive }}
+          path: out_bdc/
+          retention-days: 1
+          if-no-files-found: warn
