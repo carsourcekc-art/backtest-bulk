@@ -1,0 +1,90 @@
+{
+  "identity": {
+    "path": "private/evidence/Recovery_Historical_Identity_Overlay.parquet",
+    "sha256": "<sha256 of verified evidence>"
+  },
+  "syncster": {
+    "path": "private/evidence/releases.parquet",
+    "sha256": "<sha256 of verified evidence>"
+  },
+  "zalize": {
+    "path": "private/evidence/zalize_dated_financial_facts.parquet",
+    "sha256": "<sha256 of verified evidence>"
+  },
+  "alphadojo": {
+    "path": "private/evidence/released_financials.parquet",
+    "sha256": "<sha256 of verified evidence>"
+  },
+  "direct": {
+    "path": "private/evidence/SEC_Direct_Official_Financial_Timeline.parquet",
+    "sha256": "<sha256 of verified evidence>"
+  },
+  "matched": {
+    "path": "private/evidence/DefeatBeta_Dated_Recovery_Candidates.parquet",
+    "sha256": "<sha256 of verified evidence>"
+  },
+  "extra": {
+    "path": "private/evidence/DefeatBeta_Additional_Identity_Facts.parquet",
+    "sha256": "<sha256 of verified evidence>"
+  },
+  "fda": {
+    "path": "private/evidence/FDA_Assignments_78.parquet",
+    "sha256": "<sha256 of verified evidence>"
+  },
+  "news_2020": {
+    "path": "private/evidence/Recovery_News_Event_Assignments_2020.parquet",
+    "sha256": "<sha256 of verified evidence>"
+  },
+  "news_2021": {
+    "path": "private/evidence/Recovery_News_Event_Assignments_2021.parquet",
+    "sha256": "<sha256 of verified evidence>"
+  },
+  "news_2022": {
+    "path": "private/evidence/Recovery_News_Event_Assignments_2022.parquet",
+    "sha256": "<sha256 of verified evidence>"
+  },
+  "news_2023": {
+    "path": "private/evidence/Recovery_News_Event_Assignments_2023.parquet",
+    "sha256": "<sha256 of verified evidence>"
+  },
+  "news_2024": {
+    "path": "private/evidence/Recovery_News_Event_Assignments_2024.parquet",
+    "sha256": "<sha256 of verified evidence>"
+  },
+  "news_2025": {
+    "path": "private/evidence/Recovery_News_Event_Assignments_2025.parquet",
+    "sha256": "<sha256 of verified evidence>"
+  },
+  "news_2026": {
+    "path": "private/evidence/Recovery_News_Event_Assignments_2026.parquet",
+    "sha256": "<sha256 of verified evidence>"
+  },
+  "insider_receipt": {
+    "path": "private/evidence/SEC_Insider_Recovered_Receipt.json",
+    "sha256": "<sha256 of verified evidence>"
+  },
+  "insider_daily": {
+    "path": "private/evidence/SEC_Insider_Recovered_Daily_Increment.parquet",
+    "sha256": "<sha256 of verified evidence>"
+  },
+  "insider_accessions": {
+    "path": "private/evidence/SEC_Insider_Recovered_Accession_Assignments.parquet",
+    "sha256": "<sha256 of verified evidence>"
+  },
+  "insider_manifest": {
+    "path": "private/evidence/Insider_Physical_Partition_Manifest.json",
+    "sha256": "<sha256 of verified evidence>"
+  },
+  "bdc_receipt": {
+    "path": "private/evidence/SEC_BDC_Qualification_Receipt.json",
+    "sha256": "<sha256 of verified evidence>"
+  },
+  "bdc_daily": {
+    "path": "private/evidence/SEC_BDC_Dated_Daily_Fields.parquet",
+    "sha256": "<sha256 of verified evidence>"
+  },
+  "bdc_manifest": {
+    "path": "private/evidence/BDC_Physical_Partition_Manifest.json",
+    "sha256": "<sha256 of verified evidence>"
+  }
+}
