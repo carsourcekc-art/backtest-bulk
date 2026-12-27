@@ -8,7 +8,14 @@ assert sha(src)==a.expected_sha
 f=root/'SEC_Direct_Official_Financial_Timeline.parquet';r=json.loads((root/'SEC_Direct_Official_Timeline_Receipt.json').read_text());assert sha(f)==r['sha256']
 eq=json.loads(pathlib.Path(a.equivalence_map).read_text())
 pf=pq.ParquetFile(src);existing=pf.schema_arrow.names;n=pf.metadata.num_rows
-db=duckdb.connect();db.execute("set threads=1;set memory_limit='1150MB';set preserve_insertion_order=false")
+ident=root/'Recovery_Historical_Identity_Overlay.parquet';ir=json.loads((root/'Recovery_Historical_Identity_Receipt.json').read_text());assert sha(ident) in [v for v in ir.values() if isinstance(v,str)], 'identity checksum missing or changed'
+keys=pf.read(columns=['ticker','trade_date','sec_cik','recovery_sec_cik']).to_pylist(); dates=[r['trade_date'] for r in keys]; candidate=pq.read_table(ident,filters=[('trade_date','>=',min(dates)),('trade_date','<=',max(dates))]).to_pylist(); mapping={(r['ticker'],r['trade_date']):r['recovered_sec_cik'] for r in candidate}
+assert len({(r['ticker'],r['trade_date']) for r in keys})==n
+for row in keys:
+ expected=None if row['sec_cik'] is not None and row['sec_cik']>0 else mapping.get((row['ticker'],row['trade_date']))
+ assert row['recovery_sec_cik']==expected, ('historical identity alignment failed',row['ticker'],row['trade_date'])
+
+db=duckdb.connect();db.execute("set threads=1;set memory_limit='1150MB';set preserve_insertion_order=true")
 quote=lambda s:'"'+s.replace('"','""')+'"'
 db.execute("create temp view timeline as select * from read_parquet("+repr(str(f))+")")
 metrics=db.execute("select distinct typ,item_name from timeline order by 1,2").fetchall();maps={f"recovery_{typ}_{item}":sorted(set(eq[f"recovery_{typ}_{item}"]) & set(existing)) for typ,item in metrics}
